@@ -1,4 +1,4 @@
--- V-Suite UI Clone v2 // Rob-Rush Panel (icons fixed)
+-- V-Suite UI Clone v2 // Rob-Rush Panel (icons v3)
 -- Layout pixel-fixe, icônes géométriques, aucune dépendance externe
 
 local Players = game:GetService("Players")
@@ -58,129 +58,140 @@ mk("Frame", {
     BackgroundColor3=P.border, BorderSizePixel=0, ZIndex=3,
 }, root)
 
--- Icônes géométriques ------------------------------------------------------
--- Chaque icône: composée de Frames (ring/dot/barre) centrées dans un container 36x36.
--- fg = couleur du dessin, bg = couleur du bouton (pour "creuser" les traits).
-local function paintIcon(container, fg, bg, kind)
-    local function bar(sx, sy, px, py, col, cr)
+-- ============================================================
+-- ICONS — dessinés en Frames, centrés dans un container 36x36
+-- ============================================================
+local function paintIcon(c, fg, bg, kind)
+    -- helper : barre horizontale/verticale centrée sur (cx,cy)
+    local function bar(w, h, cx, cy, col, cr)
         local f = mk("Frame", {
-            Size = UDim2.fromOffset(sx, sy),
-            Position = UDim2.fromOffset(px, py),
+            Size = UDim2.fromOffset(w, h),
+            Position = UDim2.fromOffset(cx - w/2, cy - h/2),
             BackgroundColor3 = col or fg,
             BorderSizePixel = 0,
             ZIndex = 6,
-        }, container)
+        }, c)
         if cr then corner(f, cr) end
         return f
     end
-    local function ring(size, thick, col)
+    -- anneau : cercle creux centré
+    local function ring(d, thick, col)
         local r = mk("Frame", {
-            Size = UDim2.fromOffset(size, size),
-            Position = UDim2.fromOffset((36-size)/2, (36-size)/2),
+            Size = UDim2.fromOffset(d, d),
+            Position = UDim2.fromOffset(18 - d/2, 18 - d/2),
             BackgroundColor3 = bg,
             BorderSizePixel = 0,
             ZIndex = 5,
-        }, container)
-        corner(r, size/2)
+        }, c)
+        corner(r, d/2)
         stroke(r, col or fg, thick)
         return r
     end
-    local function dot(size, col)
-        local d = mk("Frame", {
-            Size = UDim2.fromOffset(size, size),
-            Position = UDim2.fromOffset((36-size)/2, (36-size)/2),
+    -- disque rempli centré
+    local function dot(d, col, cx, cy)
+        local x = cx or 18; local y = cy or 18
+        local f = mk("Frame", {
+            Size = UDim2.fromOffset(d, d),
+            Position = UDim2.fromOffset(x - d/2, y - d/2),
             BackgroundColor3 = col or fg,
             BorderSizePixel = 0,
             ZIndex = 7,
-        }, container)
-        corner(d, size/2)
-        return d
-    end
-    local function slash(col)
-        local s = bar(28, 2, 4, 17, col or fg, 1)
-        rot(s, -45)
-        return s
+        }, c)
+        corner(f, d/2)
+        return f
     end
 
     if kind == "grid" then
-        -- 4 carrés (grille)
-        for ix=0,1 do for iy=0,1 do
-            bar(6,6, 9+ix*10, 9+iy*10, fg, 1)
-        end end
+        -- 4 carrés 6x6, espacement 10, centrés
+        for ix=0,1 do
+            for iy=0,1 do
+                bar(6, 6, 13 + ix*10, 13 + iy*10, fg, 1)
+            end
+        end
+
     elseif kind == "targetslash" then
-        -- croix + slash diagonal (style Rob-Rush "aimbot off")
+        -- anneau 18 + slash diagonal (cercle barré)
+        ring(18, 2, fg)
+        local s = bar(24, 2, 18, 18, fg, 1)
+        rot(s, -45)
+        -- on efface la partie du slash qui dépasse dans le bouton : fine barre bg par-dessus l'anneau
+        -- (optionnel : garde le slash coupé par l'anneau)
+        local mask = mk("Frame", {
+            Size = UDim2.fromOffset(18, 18),
+            Position = UDim2.fromOffset(9, 9),
+            BackgroundTransparency = 1,
+            ZIndex = 8,
+        }, c)
+
+    elseif kind == "crosshair" then
+        -- anneau 18 + point central 4 + 4 traits courts
         ring(18, 2, fg)
         dot(4, fg)
-        bar(16, 2, 10, 17, fg, 1)
-        bar(2, 16, 17, 10, fg, 1)
-        local sl = bar(28, 2, 4, 17, bg, 1)
-        stroke(sl, fg, 1)
-        rot(sl, -45)
-    elseif kind == "crosshair" then
-        -- 4 traits + anneau + point
-        ring(20, 2, fg)
-        dot(4, fg)
-        bar(8, 2, 14, 6, fg, 1)
-        bar(8, 2, 14, 28, fg, 1)
-        bar(2, 8, 6, 14, fg, 1)
-        bar(2, 8, 28, 14, fg, 1)
+        bar(6, 2, 18, 6,  fg, 1)   -- haut
+        bar(6, 2, 18, 30, fg, 1)   -- bas
+        bar(2, 6, 6,  18, fg, 1)   -- gauche
+        bar(2, 6, 30, 18, fg, 1)   -- droite
+
     elseif kind == "inf" then
-        -- ∞ : deux anneaux côte à côte
-        local a = mk("Frame", {Size=UDim2.fromOffset(14,14), Position=UDim2.fromOffset(6,11), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
-        corner(a,7); stroke(a, fg, 2)
-        local b = mk("Frame", {Size=UDim2.fromOffset(14,14), Position=UDim2.fromOffset(16,11), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
-        corner(b,7); stroke(b, fg, 2)
+        -- ∞ : deux anneaux 12 qui se touchent
+        local a = mk("Frame", {
+            Size = UDim2.fromOffset(12,12), Position = UDim2.fromOffset(7,12),
+            BackgroundColor3 = bg, BorderSizePixel = 0, ZIndex = 5,
+        }, c); corner(a, 6); stroke(a, fg, 2)
+        local b = mk("Frame", {
+            Size = UDim2.fromOffset(12,12), Position = UDim2.fromOffset(17,12),
+            BackgroundColor3 = bg, BorderSizePixel = 0, ZIndex = 5,
+        }, c); corner(b, 6); stroke(b, fg, 2)
+
     elseif kind == "person" then
-        -- tête + épaules (rempli)
-        local h = mk("Frame", {Size=UDim2.fromOffset(10,10), Position=UDim2.fromOffset(13,8), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=6}, container)
-        corner(h,5)
-        local b = mk("Frame", {Size=UDim2.fromOffset(20,11), Position=UDim2.fromOffset(8,20), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=6}, container)
-        corner(b,6)
+        -- tête 10 + épaules 18x9 (silhouette remplie)
+        dot(10, fg, 18, 12)
+        local b = bar(18, 9, 18, 25, fg, 5)
+
     elseif kind == "globe" then
-        -- globe : anneau + méridien + équateur
+        -- anneau 20 + équateur + méridien vertical (ovale)
         ring(20, 2, fg)
-        bar(20, 2, 8, 17, fg, 1)
-        local m = bar(10, 20, 13, 8, fg, 0)
-        -- méridien: deux arcs verticaux minces
-        local v1 = mk("Frame", {Size=UDim2.fromOffset(8,20), Position=UDim2.fromOffset(14,8), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
-        corner(v1, 4); stroke(v1, fg, 2)
+        bar(20, 2, 18, 18, fg, 1)  -- équateur
+        local m = mk("Frame", {
+            Size = UDim2.fromOffset(10, 20), Position = UDim2.fromOffset(13, 8),
+            BackgroundColor3 = bg, BorderSizePixel = 0, ZIndex = 6,
+        }, c); corner(m, 5); stroke(m, fg, 2)  -- méridien
+        -- ré-afficher équateur par-dessus le méridien
+        local eq = bar(20, 2, 18, 18, fg, 1); eq.ZIndex = 8
+
     elseif kind == "sliders" then
-        -- 3 lignes avec un curseur chacune
-        bar(20, 2, 8, 10, fg, 1)
-        bar(20, 2, 8, 17, fg, 1)
-        bar(20, 2, 8, 24, fg, 1)
-        bar(4,4, 12, 9, fg, 2)
-        bar(4,4, 22, 16, fg, 2)
-        bar(4,4, 16, 23, fg, 2)
+        -- 3 lignes horizontales + 3 curseurs à positions variées
+        bar(20, 2, 18, 10, fg, 1)
+        bar(20, 2, 18, 18, fg, 1)
+        bar(20, 2, 18, 26, fg, 1)
+        dot(4, fg, 13, 10)
+        dot(4, fg, 23, 18)
+        dot(4, fg, 16, 26)
+
     elseif kind == "targetuser" then
-        -- anneau + silhouette (style "Local")
-        ring(20, 2, fg)
-        local h = mk("Frame", {Size=UDim2.fromOffset(6,6), Position=UDim2.fromOffset(15,11), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=7}, container)
-        corner(h,3)
-        local b = mk("Frame", {Size=UDim2.fromOffset(12,7), Position=UDim2.fromOffset(12,19), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=7}, container)
-        corner(b,4)
+        -- anneau 18 + silhouette (tête 5 + buste 10)
+        ring(18, 2, fg)
+        dot(5, fg, 18, 14)
+        bar(11, 6, 18, 23, fg, 4)
+
     elseif kind == "sparkles" then
-        -- étoile 4 branches + petite étincelle
-        bar(10, 2, 13, 12, fg, 1)
-        bar(2, 10, 17, 13, fg, 1)
-        bar(6, 2, 15, 12, fg, 1)
-        bar(2, 6, 17, 15, fg, 1)
-        dot(3, fg)
-        bar(4, 2, 22, 22, fg, 1)
-        bar(2, 4, 23, 21, fg, 1)
+        -- étoile 4 branches (deux barres croisées) + petite étincelle diagonale
+        bar(12, 2, 15, 13, fg, 1)
+        bar(2, 12, 15, 13, fg, 1)
+        bar(6, 2, 22, 22, fg, 1)
+        bar(2, 6, 22, 22, fg, 1)
+
     elseif kind == "gear" then
-        -- engrenage : anneau + 6 dents + moyeu
-        ring(16, 2, fg)
+        -- anneau 14 + moyeu 4 + 8 dents
+        ring(14, 2, fg)
         dot(4, fg)
-        for i=0,5 do
-            local ang = math.rad(i*60)
+        for i=0,7 do
+            local ang = math.rad(i*45)
             local tooth = mk("Frame", {
                 Size = UDim2.fromOffset(4, 5),
-                Position = UDim2.fromOffset(16 + math.cos(ang)*10 - 2, 16 + math.sin(ang)*10 - 2.5),
-                BackgroundColor3 = fg,
-                BorderSizePixel = 0,
-                ZIndex = 6,
-            }, container)
+                Position = UDim2.fromOffset(18 + math.cos(ang)*9 - 2, 18 + math.sin(ang)*9 - 2.5),
+                BackgroundColor3 = fg, BorderSizePixel = 0, ZIndex = 6,
+            }, c)
             corner(tooth, 1)
             rot(tooth, math.deg(ang) + 90)
         end
@@ -201,7 +212,10 @@ local function iconButton(y, kind, active)
     return btn
 end
 
-local iconKinds = {"grid","targetslash","crosshair","inf","person","globe","sliders","targetuser","sparkles","gear"}
+local iconKinds = {
+    "grid","targetslash","crosshair","inf","person",
+    "globe","sliders","targetuser","sparkles","gear"
+}
 for i,k in ipairs(iconKinds) do
     iconButton(14 + (i-1)*46, k, k=="person")
 end
