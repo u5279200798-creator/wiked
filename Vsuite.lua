@@ -1,6 +1,5 @@
--- ROB-RUSH // V-Suite v5.6
--- Onglet Anti : Anti-Flycar Kill + Anti-AFK + Anti-Kick + Anti-Arrest + Anti-Knock + Anti-Slow + Anti-Ragdoll + Anti-God + Anti-Speed
--- Wallbang Master Toggle
+-- ROB-RUSH // V-Suite v6.0
+-- Hitbox Box (carré rouge redimensionnable + damage quand on est dedans)
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -67,27 +66,68 @@ local Config = {
     UIToggleKey=Enum.KeyCode.Insert, TooltipsEnabled=true,
 
     -- ANTI
-    AntiFlycarEnabled=false,
-    AntiFlycarKillDriver=true,
-    AntiFlycarDeleteCar=false,
-    AntiFlycarRange=2000,
-    AntiFlycarNotify=true,
-    AntiFlycarIgnoreWhitelist=false,
-    AntiAFK=true,
-    AntiKick=true,
-    AntiArrest=true,
-    AntiKnock=true,
-    AntiSlow=true,
-    AntiRagdoll=true,
-    AntiGod=false,
-    AntiSpeed=false,
-    AntiSpeedMax=32,
-    AntiFlyChar=false,
-    AntiFlyCharY=10,
+    AntiFlycarEnabled=false, AntiFlycarKillDriver=true,
+    AntiFlycarDeleteCar=false, AntiFlycarRange=2000,
+    AntiFlycarNotify=true, AntiFlycarIgnoreWhitelist=false,
+    AntiAFK=true, AntiKick=true, AntiArrest=true, AntiKnock=true,
+    AntiSlow=true, AntiRagdoll=true, AntiGod=false,
+    AntiSpeed=false, AntiSpeedMax=32,
+    AntiFlyChar=false, AntiFlyCharY=10,
+
+    -- ANTI-AIM
+    AntiAimDetectEnabled=false, AntiAimDetectRange=500,
+    AntiAimDetectInterval=0.25, AntiAimSpinThreshold=360,
+    AntiAimHeadSnapThreshold=720, AntiAimJitterThreshold=4,
+    AntiAimDesyncDot=-0.5, AntiAimDetectESP=true,
+    AntiAimDetectNotify=true, AntiAimDetectKill=false,
+    AntiAimDetectIgnoreWhitelist=false,
+
+    -- ========== HITBOX BOX (REPLACES HITBOX EXPAND) ==========
+    HitboxBoxEnabled = false,      -- master toggle
+    HitboxBoxSize = 10,            -- taille du carré (studs, 5-30)
+    HitboxBoxDamage = 10,          -- dégâts par tick
+    HitboxBoxInterval = 0.1,       -- intervalle entre chaque tick (s)
+    HitboxBoxRange = 500,          -- distance de détection (studs)
+    HitboxBoxVisual = true,        -- afficher le carré rouge
+    HitboxBoxTransparency = 0.6,   -- transparence du carré (0 = opaque, 1 = invisible)
+    HitboxBoxIgnoreWhitelist = true,
+    HitboxBoxOnlyInside = true,    -- si true, damage seulement quand tu es dans le carré
+    HitboxBoxFollowPlayer = true,  -- le carré suit la cible
+
+    -- CHEATER PRIORITY
+    PrioritizeCheaters=false, CheaterPriorityBonus=200,
+
+    -- OMNI MOVE
+    OmniMoveEnabled=false, OmniMoveSpeed=16,
+
+    -- SUPER JUMP
+    SuperJumpEnabled=false, SuperJumpPower=200,
+    SuperJumpCarEnabled=false, SuperJumpCarPower=150,
+    SuperJumpCooldown=0.5,
+
+    -- FREECAM
+    FreecamEnabled=false, FreecamSpeed=60,
+    FreecamKillEnabled=true, FreecamKillKey=Enum.KeyCode.X,
+    FreecamToggleKey=Enum.KeyCode.F,
+
+    -- CAR BOOST
+    CarBoostEnabled=false, CarBoostPower=15000,
+    CarBoostKey=Enum.KeyCode.Q,
+
+    -- SHOP ESP
+    ShopESPEnabled=false, ShopESPRange=500,
+    ShopESPShowRarity=true, ShopESPShowName=true,
+    ShopESPShowValue=false, ShopESPNotify=false,
+    ShopESPIgnoreCommon=false,
+
+    -- STRETCHED RES
+    StretchEnabled=false, StretchRatio=1.33, StretchMode="Stretch",
+    StretchFOV=100, StretchUseFOV=true, StretchLockFOV=true,
 }
 
 -- ========== STATE ==========
 local espFolder = Instance.new("Folder"); espFolder.Name="VSuiteESP"; espFolder.Parent=Workspace
+local hitboxFolder = Instance.new("Folder"); hitboxFolder.Name="VSuiteHitbox"; hitboxFolder.Parent=Workspace
 local Win, OptionsScroll, StatusLbl
 local tabButtons, tabUnderlines = {}, {}
 local tabState = { current = "Combat" }
@@ -97,14 +137,25 @@ local freezeState = { frozen={} }
 local whitelist, whitelistNames = {}, {}
 local weaponSkinState = { origData={}, charConn=nil, childConn=nil, lastApply=0 }
 local nameSpoofState = { active=false, chatConn=nil, customListGui=nil, customListRebuild=nil }
-local invisibleState = { origTransp={}, origNameDisplay=nil, charConn=nil, childConn=nil, active=false }
+local invisibleState = { origTransp={}, origNameDisplay=nil, charConn=nil, active=false }
 local fakeLagState = { hooked=false, origNamecall=nil, holding=false, toggled=false, burstUntil=0, lastBurst=0, queue={} }
 local villaState = { bindingMode=nil, lastTeleport=0 }
 local bankState = { lastTP=0 }
 local vehicleSpawnState = { lastSpawn=0 }
-local antiState = {
-    lastAFK = 0, lastScan = 0, killed = {},
-    flycarLog = 0, lastSpeedKick = 0,
+local antiState = { lastAFK=0, lastScan=0, killed={}, flycarLog=0, lastSpeedKick=0 }
+local antiAimState = { lastScan=0, players={}, killed={}, notified={}, log=0, cleanupAccum=0 }
+local cheaterState = { detected = {}, log = 0 }
+local omniState = { origAutoRotate = nil }
+local superJumpState = { lastPlayer = 0, lastCar = 0 }
+local freecamState = { active=false, cf=nil, lastKill=0 }
+local carBoostState = { lastBoost = 0 }
+local shopState = { items = {}, lastScan = 0, espRefs = {}, lastCount = 0 }
+local stretchState = { active=false, origFOV=nil, gui=nil, leftBar=nil, rightBar=nil, lastApply=0 }
+local hitboxState = {
+    boxes = {},              -- [plr] = { part, lastDamage, active }
+    damageLog = 0,
+    lastCleanup = 0,
+    hitMarker = 0,
 }
 
 -- ========== TOOLTIP ==========
@@ -143,7 +194,7 @@ local function showTT(text)
     ttFrame.Position = UDim2.fromOffset(x, y)
     ttFrame.Visible = true
 end
-local function hideTT() if ttFrame then ttFrame.Visible=false end end
+local function hideTT() if ttFrame then ttFrame.Visible = false end end
 local function attachTT(row, desc)
     if not desc then return end
     local q = Instance.new("TextLabel")
@@ -157,7 +208,7 @@ local function attachTT(row, desc)
     q.MouseLeave:Connect(hideTT)
 end
 
--- ========== WHITELIST ==========
+-- ========== WHITELIST / CHEATER ==========
 local function isWhitelisted(plr)
     if not plr then return false end
     if plr == LocalPlayer then return true end
@@ -169,6 +220,225 @@ local function isEnemy(plr)
     if Config.SilentAimTeamCheck and plr.Team and LocalPlayer.Team and plr.Team == LocalPlayer.Team then return false end
     return true
 end
+local function isCheater(plr)
+    if not plr then return false end
+    local t = cheaterState.detected[plr.UserId]
+    if not t then return false end
+    return (os.clock() - t) < 30
+end
+local function markCheater(plr)
+    if not plr then return end
+    if not cheaterState.detected[plr.UserId] then
+        cheaterState.log = cheaterState.log + 1
+    end
+    cheaterState.detected[plr.UserId] = os.clock()
+end
+
+-- ========== HITBOX BOX (NEW SYSTEM) ==========
+local function createHitboxBox(plr, hrp)
+    local part = Instance.new("Part")
+    part.Name = "VSuiteHitbox_" .. plr.Name
+    part.Size = Vector3.new(Config.HitboxBoxSize, Config.HitboxBoxSize, Config.HitboxBoxSize)
+    part.Anchored = true
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.Material = Enum.Material.Neon
+    part.Color = Color3.fromRGB(255, 40, 40)
+    part.Transparency = Config.HitboxBoxVisual and Config.HitboxBoxTransparency or 1
+    part.CastShadow = false
+    part.Parent = hitboxFolder
+    part.CFrame = CFrame.new(hrp.Position)
+    return part
+end
+
+local function destroyHitboxBox(plr)
+    local box = hitboxState.boxes[plr]
+    if box and box.part then
+        pcall(function() box.part:Destroy() end)
+    end
+    hitboxState.boxes[plr] = nil
+end
+
+local function updateHitboxBoxVisual(box)
+    if not box or not box.part then return end
+    box.part.Size = Vector3.new(Config.HitboxBoxSize, Config.HitboxBoxSize, Config.HitboxBoxSize)
+    box.part.Transparency = Config.HitboxBoxVisual and Config.HitboxBoxTransparency or 1
+end
+
+-- AABB check : est-ce que le point est dans la box
+local function isPointInBox(point, boxCFrame, boxSize)
+    local local_pt = boxCFrame:PointToObjectSpace(point)
+    local half = boxSize / 2
+    return math.abs(local_pt.X) <= half.X
+        and math.abs(local_pt.Y) <= half.Y
+        and math.abs(local_pt.Z) <= half.Z
+end
+
+local function damageTarget(plr, hum, box)
+    if not hum or hum.Health <= 0 then return end
+    local now = os.clock()
+    if now - box.lastDamage < Config.HitboxBoxInterval then return end
+    box.lastDamage = now
+    pcall(function()
+        hum.Health = hum.Health - Config.HitboxBoxDamage
+        if hum.TakeDamage then hum:TakeDamage(Config.HitboxBoxDamage) end
+        if hum.Health <= 0 then hum.Health = 0 end
+    end)
+    hitboxState.damageLog = hitboxState.damageLog + 1
+    hitboxState.hitMarker = now
+end
+
+local function updateHitboxBox()
+    if not Config.HitboxBoxEnabled then
+        -- Cleanup si désactivé
+        for plr, _ in pairs(hitboxState.boxes) do
+            destroyHitboxBox(plr)
+        end
+        return
+    end
+
+    local localRoot = getLocalRoot()
+    if not localRoot then
+        for plr, _ in pairs(hitboxState.boxes) do
+            destroyHitboxBox(plr)
+        end
+        return
+    end
+    local myPos = localRoot.Position
+    local now = os.clock()
+    local size = Config.HitboxBoxSize
+    local range = Config.HitboxBoxRange
+
+    -- Cleanup périodique des joueurs déconnectés
+    if now - hitboxState.lastCleanup > 2 then
+        hitboxState.lastCleanup = now
+        for plr, _ in pairs(hitboxState.boxes) do
+            if not plr or not plr.Parent then
+                destroyHitboxBox(plr)
+            end
+        end
+    end
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LocalPlayer then
+            destroyHitboxBox(plr)
+            continue
+        end
+        if Config.HitboxBoxIgnoreWhitelist and isWhitelisted(plr) then
+            destroyHitboxBox(plr)
+            continue
+        end
+
+        local char = plr.Character
+        if not char then
+            destroyHitboxBox(plr)
+            continue
+        end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then
+            destroyHitboxBox(plr)
+            continue
+        end
+
+        local dist = (hrp.Position - myPos).Magnitude
+        if dist > range then
+            destroyHitboxBox(plr)
+            continue
+        end
+
+        -- Créer ou update la box
+        local box = hitboxState.boxes[plr]
+        if not box or not box.part or not box.part.Parent then
+            local part = createHitboxBox(plr, hrp)
+            box = { part = part, lastDamage = 0, target = plr }
+            hitboxState.boxes[plr] = box
+        else
+            updateHitboxBoxVisual(box)
+        end
+
+        -- Suivre la cible
+        if Config.HitboxBoxFollowPlayer and box.part then
+            box.part.CFrame = CFrame.new(hrp.Position)
+        end
+
+        -- Détection : est-ce que le joueur local est dans le carré ?
+        local localInBox = false
+        if box.part then
+            localInBox = isPointInBox(myPos, box.part.CFrame, box.part.Size)
+        end
+
+        if not Config.HitboxBoxOnlyInside or localInBox then
+            damageTarget(plr, hum, box)
+        end
+    end
+end
+
+-- ========== STRETCHED RESOLUTION ==========
+local function ensureStretchGui()
+    if stretchState.gui and stretchState.gui.Parent then return end
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "VSuiteStretch"; sg.IgnoreGuiInset = true
+    sg.ResetOnSpawn = false; sg.DisplayOrder = 9
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    local function makeBar()
+        local f = Instance.new("Frame")
+        f.BackgroundColor3 = Color3.new(0, 0, 0)
+        f.BorderSizePixel = 0; f.Visible = false
+        f.ZIndex = 50; f.Parent = sg
+        return f
+    end
+    stretchState.leftBar = makeBar()
+    stretchState.rightBar = makeBar()
+    stretchState.gui = sg
+end
+
+local function applyStretch()
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    if not Config.StretchEnabled then
+        if stretchState.active then
+            if stretchState.origFOV then
+                pcall(function() cam.FieldOfView = stretchState.origFOV end)
+            end
+            stretchState.origFOV = nil
+            if stretchState.leftBar then stretchState.leftBar.Visible = false end
+            if stretchState.rightBar then stretchState.rightBar.Visible = false end
+            stretchState.active = false
+        end
+        return
+    end
+    if stretchState.origFOV == nil then stretchState.origFOV = cam.FieldOfView end
+    stretchState.active = true
+    if Config.StretchUseFOV then
+        local targetFOV = Config.StretchLockFOV and Config.StretchFOV
+            or (Config.StretchFOV * (1 / math.clamp(Config.StretchRatio, 0.5, 2.0)))
+        cam.FieldOfView = math.clamp(targetFOV, 20, 140)
+    end
+    ensureStretchGui()
+    local vs = cam.ViewportSize
+    if Config.StretchMode == "Bars" then
+        local ratio = math.clamp(Config.StretchRatio, 0.5, 2.0)
+        local targetW = vs.Y * ratio
+        local barW = math.max(0, (vs.X - targetW) / 2)
+        if barW > 0 then
+            stretchState.leftBar.Visible = true; stretchState.rightBar.Visible = true
+            stretchState.leftBar.Size = UDim2.fromOffset(barW, vs.Y)
+            stretchState.leftBar.Position = UDim2.fromOffset(0, 0)
+            stretchState.rightBar.Size = UDim2.fromOffset(barW, vs.Y)
+            stretchState.rightBar.Position = UDim2.new(1, -barW, 0, 0)
+        else
+            stretchState.leftBar.Visible = false
+            stretchState.rightBar.Visible = false
+        end
+    else
+        stretchState.leftBar.Visible = false
+        stretchState.rightBar.Visible = false
+    end
+    stretchState.lastApply = os.clock()
+end
 
 -- ========== ANTI-FLYCAR ==========
 local FLYCAR_MARKERS = {
@@ -177,33 +447,21 @@ local FLYCAR_MARKERS = {
     "AngularVelocity","LinearVelocity","RocketPropulsion",
 }
 local function vehicleHasFlyMarker(vehicle)
-    if not vehicle then return false, nil end
+    if not vehicle then return false end
     for _, m in ipairs(FLYCAR_MARKERS) do
         local found = vehicle:FindFirstChildWhichIsA(m, true)
         if found then
             if found:IsA("BodyVelocity") or found:IsA("BodyGyro") then
                 local mf = found.MaxForce
-                if mf and (mf.X > 1e4 or mf.Y > 1e4 or mf.Z > 1e4) then return true, found end
-            else
-                return true, found
-            end
+                if mf and (mf.X > 1e4 or mf.Y > 1e4 or mf.Z > 1e4) then return true end
+            else return true end
         end
     end
-    return false, nil
-end
-local function vehicleHasVSuiteMarker(vehicle)
-    if not vehicle then return false end
-    if vehicle:FindFirstChild("VSuiteBV", true) then return true end
     return false
 end
 local function vehicleIsFlying(vehicle)
     if not vehicle then return false end
     local root = vehicle:FindFirstChild("HumanoidRootPart", true) or vehicle.PrimaryPart
-    if not root then
-        for _, d in ipairs(vehicle:GetDescendants()) do
-            if d:IsA("BasePart") then root = d; break end
-        end
-    end
     if not root then return false end
     local v = root.AssemblyLinearVelocity
     local absY = math.abs(v.Y)
@@ -233,12 +491,6 @@ local function killCharacter(plr, hum)
         if hum.TakeDamage then hum:TakeDamage(99999) end
     end)
 end
-local function notifyFlycar(plr, vehicle, reason)
-    if not Config.AntiFlycarNotify then return end
-    local nm = plr and plr.Name or "?"
-    local vn = vehicle and vehicle.Name or "?"
-    warn(string.format("[V-Suite ANTI] Flycar detected: %s in %s (%s) — killed.", nm, vn, reason or "cheat"))
-end
 local function checkAntiFlycar()
     if not Config.AntiFlycarEnabled then return end
     local root = getLocalRoot()
@@ -251,32 +503,22 @@ local function checkAntiFlycar()
         if Config.AntiFlycarIgnoreWhitelist and isWhitelisted(plr) then continue end
         local vehicle, hum = getVehicleOfPlayer(plr)
         if vehicle and hum then
-            local dist = 0
             local vr = vehicle:FindFirstChild("HumanoidRootPart", true) or vehicle.PrimaryPart
-            if vr then dist = (vr.Position - root.Position).Magnitude end
+            local dist = vr and (vr.Position - root.Position).Magnitude or 0
             if dist <= Config.AntiFlycarRange then
-                local hasMarker = vehicleHasFlyMarker(vehicle)
-                local isVSuite = vehicleHasVSuiteMarker(vehicle)
-                local isFlying = vehicleIsFlying(vehicle)
-                local detected = hasMarker or isVSuite or isFlying
-                if detected then
-                    local reason = isVSuite and "vsuite" or (isFlying and "flying" or "marker")
+                if vehicleHasFlyMarker(vehicle) or vehicle:FindFirstChild("VSuiteBV", true) or vehicleIsFlying(vehicle) then
                     local key = plr.UserId
                     local last = antiState.killed[key]
                     if not last or now - last > 1 then
                         antiState.killed[key] = now
                         antiState.flycarLog = antiState.flycarLog + 1
-                        notifyFlycar(plr, vehicle, reason)
+                        markCheater(plr)
                         if Config.AntiFlycarKillDriver then killCharacter(plr, hum) end
-                        if Config.AntiFlycarDeleteCar then
-                            pcall(function() vehicle:Destroy() end)
-                        end
+                        if Config.AntiFlycarDeleteCar then pcall(function() vehicle:Destroy() end) end
                         for _, seat in ipairs(vehicle:GetDescendants()) do
                             if seat:IsA("VehicleSeat") or seat:IsA("Seat") then
-                                local occupant = seat.Occupant
-                                if occupant and occupant.Parent then
-                                    pcall(function() occupant.Health = 0 end)
-                                end
+                                local occ = seat.Occupant
+                                if occ and occ.Parent then pcall(function() occ.Health = 0 end) end
                             end
                         end
                     end
@@ -286,7 +528,446 @@ local function checkAntiFlycar()
     end
 end
 
--- ========== INVISIBLE ==========
+-- ========== ANTI-AIM DETECTION ==========
+local function angleBetween(v1, v2)
+    local mag = v1.Magnitude * v2.Magnitude
+    if mag < 1e-6 then return 0 end
+    local dot = math.clamp(v1:Dot(v2) / mag, -1, 1)
+    return math.deg(math.acos(dot))
+end
+local function createAntiAimESP(hrp)
+    local bg = Instance.new("BillboardGui")
+    bg.Adornee = hrp
+    bg.Size = UDim2.fromOffset(200, 36)
+    bg.StudsOffset = Vector3.new(0, 4, 0)
+    bg.AlwaysOnTop = true
+    bg.Parent = espFolder
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.TextColor3 = Color3.fromRGB(255, 80, 80)
+    lbl.TextSize = 14
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextStrokeTransparency = 0.5
+    lbl.TextStrokeColor3 = Color3.new(0,0,0)
+    lbl.Text = ""
+    lbl.Parent = bg
+    return { bg = bg, lbl = lbl }
+end
+local function destroyAntiAimESP(state)
+    if state and state.espInst then
+        pcall(function() state.espInst.bg:Destroy() end)
+        state.espInst = nil
+    end
+end
+local function detectAntiAim()
+    if not Config.AntiAimDetectEnabled then return end
+    local now = os.clock()
+    if now - antiAimState.lastScan < Config.AntiAimDetectInterval then return end
+    antiAimState.lastScan = now
+    local root = getLocalRoot()
+    if not root then return end
+    local myPos = root.Position
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr == LocalPlayer then continue end
+        if Config.AntiAimDetectIgnoreWhitelist and isWhitelisted(plr) then continue end
+        local char = plr.Character
+        if not char then
+            local st = antiAimState.players[plr]
+            if st then destroyAntiAimESP(st); antiAimState.players[plr] = nil end
+            continue
+        end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum or hum.Health <= 0 then
+            local st = antiAimState.players[plr]
+            if st then destroyAntiAimESP(st); antiAimState.players[plr] = nil end
+            continue
+        end
+        if (hrp.Position - myPos).Magnitude > Config.AntiAimDetectRange then
+            local st = antiAimState.players[plr]
+            if st then destroyAntiAimESP(st); antiAimState.players[plr] = nil end
+            continue
+        end
+        pcall(function()
+            local state = antiAimState.players[plr]
+            if not state then
+                antiAimState.players[plr] = {
+                    lastLook = hrp.CFrame.LookVector, lastHeadLook = nil,
+                    lastTime = now, spinAccum = 0, jitterAccum = 0,
+                    lastSign = 0, flags = {}, espInst = nil,
+                }
+                return
+            end
+            local dt = now - state.lastTime
+            if dt < 0.02 then return end
+            state.lastTime = now
+            local currentLook = hrp.CFrame.LookVector
+            local ang = angleBetween(currentLook, state.lastLook)
+            local spinSpeed = ang / dt
+            if spinSpeed > Config.AntiAimSpinThreshold then
+                state.spinAccum = state.spinAccum + ang
+                if state.spinAccum > 720 then
+                    state.flags.spin = now; state.spinAccum = 0
+                end
+            else
+                state.spinAccum = math.max(state.spinAccum - 15, 0)
+            end
+            local cross = state.lastLook:Cross(currentLook)
+            local sign = cross.Y > 0 and 1 or -1
+            if ang > 20 and state.lastSign ~= 0 and sign ~= state.lastSign then
+                state.jitterAccum = state.jitterAccum + 1
+                if state.jitterAccum >= Config.AntiAimJitterThreshold then
+                    state.flags.jitter = now; state.jitterAccum = 0
+                end
+            elseif ang < 5 then
+                state.jitterAccum = math.max(state.jitterAccum - 1, 0)
+            end
+            state.lastSign = sign
+            local head = char:FindFirstChild("Head")
+            if head then
+                local headLook = head.CFrame.LookVector
+                if state.lastHeadLook then
+                    if angleBetween(headLook, state.lastHeadLook) / dt > Config.AntiAimHeadSnapThreshold then
+                        state.flags.headsnap = now
+                    end
+                end
+                state.lastHeadLook = headLook
+            end
+            local vel = hrp.AssemblyLinearVelocity
+            local planarVel = Vector3.new(vel.X, 0, vel.Z)
+            if planarVel.Magnitude > 8 then
+                local bodyDir = Vector3.new(currentLook.X, 0, currentLook.Z)
+                if bodyDir.Magnitude > 0.1 then
+                    if planarVel.Unit:Dot(bodyDir.Unit) < Config.AntiAimDesyncDot then
+                        state.flags.desync = now
+                    end
+                end
+            end
+            state.lastLook = currentLook
+        end)
+        local state = antiAimState.players[plr]
+        if state then
+            local reasons = {}
+            for name, t in pairs(state.flags) do
+                if now - t < 1.0 then table.insert(reasons, name) end
+            end
+            if #reasons > 0 then
+                markCheater(plr)
+                if Config.AntiAimDetectESP then
+                    if not state.espInst then state.espInst = createAntiAimESP(hrp) end
+                    if state.espInst and state.espInst.lbl then
+                        state.espInst.lbl.Text = "CHEATER: " .. table.concat(reasons, ",")
+                    end
+                else destroyAntiAimESP(state) end
+                if Config.AntiAimDetectKill then
+                    local key = plr.UserId
+                    if now - (antiAimState.killed[key] or 0) > 2 then
+                        antiAimState.killed[key] = now
+                        antiAimState.log = antiAimState.log + 1
+                        killCharacter(plr, hum)
+                    end
+                end
+                if Config.AntiAimDetectNotify then
+                    local key = plr.UserId
+                    if now - (antiAimState.notified[key] or 0) > 2 then
+                        antiAimState.notified[key] = now
+                        warn(string.format("[V-Suite ANTIAIM] %s — %s", plr.Name, table.concat(reasons, ",")))
+                    end
+                end
+            else destroyAntiAimESP(state) end
+        end
+    end
+    if now - antiAimState.cleanupAccum > 2 then
+        antiAimState.cleanupAccum = now
+        for plr, st in pairs(antiAimState.players) do
+            if not plr or not plr.Parent then
+                destroyAntiAimESP(st)
+                antiAimState.players[plr] = nil
+                antiAimState.killed[plr] = nil
+                antiAimState.notified[plr] = nil
+            end
+        end
+    end
+end
+
+-- ========== OMNI MOVE ==========
+local function updateOmniMove()
+    local hum = getLocalHum()
+    if not hum then return end
+    if not Config.OmniMoveEnabled then
+        if omniState.origAutoRotate ~= nil then
+            pcall(function() hum.AutoRotate = omniState.origAutoRotate end)
+            omniState.origAutoRotate = nil
+        end
+        return
+    end
+    if omniState.origAutoRotate == nil then
+        omniState.origAutoRotate = hum.AutoRotate
+    end
+    hum.AutoRotate = false
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local move = Vector3.zero
+    if UIS:IsKeyDown(Enum.KeyCode.W) then move += cam.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then move -= cam.CFrame.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then move -= cam.CFrame.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then move += cam.CFrame.RightVector end
+    move = Vector3.new(move.X, 0, move.Z)
+    if move.Magnitude > 0 then
+        hum:Move(move.Unit, false)
+        pcall(function() hum.WalkSpeed = Config.OmniMoveSpeed end)
+    end
+end
+
+-- ========== SUPER JUMP ==========
+local function updateSuperJump()
+    local now = os.clock()
+    if Config.SuperJumpEnabled then
+        local hum = getLocalHum()
+        if hum and UIS:IsKeyDown(Enum.KeyCode.Space) and now - superJumpState.lastPlayer > Config.SuperJumpCooldown then
+            local state = hum:GetState()
+            if state ~= Enum.HumanoidStateType.Jumping and state ~= Enum.HumanoidStateType.Freefall then
+                superJumpState.lastPlayer = now
+                pcall(function()
+                    hum.JumpPower = Config.SuperJumpPower
+                    hum.UseJumpPower = true
+                    hum.Jump = true
+                end)
+            end
+        end
+    end
+    if Config.SuperJumpCarEnabled then
+        local hum = getLocalHum()
+        if hum and hum.SeatPart and UIS:IsKeyDown(Enum.KeyCode.Space) and now - superJumpState.lastCar > Config.SuperJumpCooldown then
+            local vehicle = hum.SeatPart.Parent
+            local root = vehicle and (vehicle:FindFirstChild("HumanoidRootPart") or vehicle.PrimaryPart)
+            if root then
+                superJumpState.lastCar = now
+                local bv = Instance.new("BodyVelocity")
+                bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+                bv.Velocity = Vector3.new(0, Config.SuperJumpCarPower, 0)
+                bv.Parent = root
+                task.delay(0.3, function() pcall(function() bv:Destroy() end) end)
+            end
+        end
+    end
+end
+
+-- ========== CAR BOOST ==========
+local function updateCarBoost()
+    if not Config.CarBoostEnabled then return end
+    if not UIS:IsKeyDown(Config.CarBoostKey) then return end
+    local now = os.clock()
+    if now - carBoostState.lastBoost < 0.05 then return end
+    local hum = getLocalHum()
+    if not hum or not hum.SeatPart then return end
+    local vehicle = hum.SeatPart.Parent
+    local root = vehicle and (vehicle:FindFirstChild("HumanoidRootPart") or vehicle.PrimaryPart)
+    if not root then return end
+    carBoostState.lastBoost = now
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local bf = Instance.new("BodyForce")
+    bf.Force = cam.CFrame.LookVector * Config.CarBoostPower
+    bf.Parent = root
+    task.delay(0.15, function() pcall(function() bf:Destroy() end) end)
+end
+
+-- ========== FREECAM ==========
+local function startFreecam()
+    if freecamState.active then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    freecamState.active = true
+    freecamState.cf = cam.CFrame
+end
+local function stopFreecam()
+    if not freecamState.active then return end
+    freecamState.active = false
+    freecamState.cf = nil
+end
+local function updateFreecam(dt)
+    if not freecamState.active then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local cf = freecamState.cf
+    if not cf then cf = cam.CFrame; freecamState.cf = cf end
+    local move = Vector3.zero
+    if UIS:IsKeyDown(Enum.KeyCode.W) then move += cf.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.S) then move -= cf.LookVector end
+    if UIS:IsKeyDown(Enum.KeyCode.A) then move -= cf.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.D) then move += cf.RightVector end
+    if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0,1,0) end
+    if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0,1,0) end
+    if move.Magnitude > 0 then
+        cf = cf + move.Unit * Config.FreecamSpeed * dt
+    end
+    freecamState.cf = cf
+    cam.CFrame = cf
+    cam.Focus = CFrame.new(cf.Position + cf.LookVector * 100)
+end
+local function freecamKill()
+    if not Config.FreecamKillEnabled then return end
+    if not freecamState.active then return end
+    local now = os.clock()
+    if now - freecamState.lastKill < 0.15 then return end
+    freecamState.lastKill = now
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Blacklist
+    local exclude = {}
+    if LocalPlayer.Character then table.insert(exclude, LocalPlayer.Character) end
+    if hitboxFolder then table.insert(exclude, hitboxFolder) end
+    rayParams.FilterDescendantsInstances = exclude
+    local hit = Workspace:Raycast(cam.CFrame.Position, cam.CFrame.LookVector * 2000, rayParams)
+    if not hit or not hit.Instance then return end
+    local inst = hit.Instance
+    local model = inst:FindFirstAncestorOfClass("Model")
+    if not model then model = inst.Parent end
+    while model and not Players:GetPlayerFromCharacter(model) do
+        model = model.Parent
+        if not model or model == Workspace then model = nil; break end
+    end
+    local plr = model and Players:GetPlayerFromCharacter(model)
+    if plr and plr ~= LocalPlayer then
+        local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function()
+                hum.Health = 0
+                hum:TakeDamage(99999)
+            end)
+        end
+    end
+end
+UIS.InputChanged:Connect(function(input)
+    if not freecamState.active then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement then
+        local cf = freecamState.cf
+        if not cf then return end
+        local yaw = math.rad(-input.Delta.X * 0.15)
+        local pitch = math.rad(-input.Delta.Y * 0.15)
+        freecamState.cf = cf * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+    end
+end)
+
+-- ========== SHOP ESP ==========
+local RARITY_COLORS = {
+    common = Color3.fromRGB(180,180,180), uncommon = Color3.fromRGB(100,220,100),
+    rare = Color3.fromRGB(80,160,255), epic = Color3.fromRGB(200,100,255),
+    legendary = Color3.fromRGB(255,180,50), mythic = Color3.fromRGB(255,80,80),
+    exotic = Color3.fromRGB(255,120,200), secret = Color3.fromRGB(255,50,50),
+    godly = Color3.fromRGB(255,255,150),
+}
+local SHOP_ITEM_KEYWORDS = {
+    "shop","store","market","display","vendor","weapon","gun","rifle","pistol",
+    "sniper","shotgun","armor","crate","case","bundle","pack","kit","item",
+    "sword","blade","knife","fist","magic","spell","rune","scroll",
+}
+local RARITY_KEYWORDS = {"common","uncommon","rare","epic","legendary","mythic","exotic","secret","godly"}
+local function detectRarity(name, attrs)
+    local lower = name:lower()
+    for _, r in ipairs(RARITY_KEYWORDS) do
+        if lower:find(r) then return r, RARITY_COLORS[r] end
+    end
+    if attrs then
+        for _, key in ipairs({"Rarity","rarity","Quality","quality","Tier","tier","TierLevel"}) do
+            local v = attrs[key]
+            if v then
+                local r = tostring(v):lower()
+                for k, c in pairs(RARITY_COLORS) do
+                    if r:find(k) then return k, c end
+                end
+                return "unknown", Color3.fromRGB(200,200,200)
+            end
+        end
+    end
+    return nil, nil
+end
+local function scanShopItems()
+    if not Config.ShopESPEnabled then
+        if next(shopState.espRefs) ~= nil then
+            for obj, ref in pairs(shopState.espRefs) do
+                if ref.bg then pcall(function() ref.bg:Destroy() end) end
+            end
+            shopState.espRefs = {}
+            shopState.lastCount = 0
+        end
+        return
+    end
+    local now = os.clock()
+    if now - shopState.lastScan < 1 then return end
+    shopState.lastScan = now
+    local root = getLocalRoot()
+    if not root then return end
+    local myPos = root.Position
+    local found = {}
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("BasePart") or d:IsA("Model") then
+            local name = d.Name:lower()
+            local isShopItem = false
+            for _, kw in ipairs(SHOP_ITEM_KEYWORDS) do
+                if name:find(kw) then isShopItem = true; break end
+            end
+            if isShopItem then
+                local part = d:IsA("BasePart") and d or d:FindFirstChildWhichIsA("BasePart")
+                if part and part.Parent then
+                    if (part.Position - myPos).Magnitude <= Config.ShopESPRange then
+                        local attrs = {}
+                        for _, a in ipairs(d:GetAttributes()) do attrs[a] = d:GetAttribute(a) end
+                        local rarity, rarityColor = detectRarity(d.Name, attrs)
+                        if not (rarity == nil and Config.ShopESPIgnoreCommon) then
+                            table.insert(found, { obj=d, part=part, rarity=rarity, color=rarityColor })
+                        end
+                    end
+                end
+            end
+        end
+    end
+    shopState.lastCount = #found
+    for obj, ref in pairs(shopState.espRefs) do
+        if not obj or not obj.Parent then
+            if ref.bg then pcall(function() ref.bg:Destroy() end) end
+            shopState.espRefs[obj] = nil
+        end
+    end
+    for _, item in ipairs(found) do
+        if not shopState.espRefs[item.obj] then
+            local bg = Instance.new("BillboardGui")
+            bg.Adornee = item.part
+            bg.Size = UDim2.fromOffset(180, 44)
+            bg.StudsOffset = Vector3.new(0, 3, 0)
+            bg.AlwaysOnTop = true
+            bg.Parent = espFolder
+            local nameLbl = Instance.new("TextLabel")
+            nameLbl.Size = UDim2.new(1, 0, 0, 18)
+            nameLbl.BackgroundTransparency = 1; nameLbl.TextColor3 = P.text
+            nameLbl.TextSize = 12; nameLbl.Font = Enum.Font.GothamBold
+            nameLbl.TextStrokeTransparency = 0.5
+            nameLbl.Text = Config.ShopESPShowName and item.obj.Name or ""
+            nameLbl.Parent = bg
+            local rarityLbl = Instance.new("TextLabel")
+            rarityLbl.Size = UDim2.new(1, 0, 0, 18)
+            rarityLbl.Position = UDim2.new(0, 0, 0, 18)
+            rarityLbl.BackgroundTransparency = 1; rarityLbl.TextColor3 = item.color or P.dim
+            rarityLbl.TextSize = 11; rarityLbl.Font = Enum.Font.Gotham
+            rarityLbl.TextStrokeTransparency = 0.5
+            rarityLbl.Text = Config.ShopESPShowRarity and (item.rarity and ("["..item.rarity:upper().."]") or "") or ""
+            rarityLbl.Parent = bg
+            shopState.espRefs[item.obj] = { bg=bg, nameLbl=nameLbl, rarityLbl=rarityLbl }
+        else
+            local ref = shopState.espRefs[item.obj]
+            if ref.nameLbl then ref.nameLbl.Text = Config.ShopESPShowName and item.obj.Name or "" end
+            if ref.rarityLbl then
+                ref.rarityLbl.Text = Config.ShopESPShowRarity and (item.rarity and ("["..item.rarity:upper().."]") or "") or ""
+                ref.rarityLbl.TextColor3 = item.color or P.dim
+            end
+        end
+    end
+end
+
+-- ========== INVISIBLE / WEAPON SKIN / NAME SPOOF ==========
 local function applyInvisible()
     local char = getLocalChar()
     if not char then return end
@@ -298,11 +979,8 @@ local function applyInvisible()
             d.Transparency = Config.InvisibleOpacity
             d.LocalTransparencyModifier = Config.InvisibleOpacity
             if Config.InvisibleHideAccessories then d.CastShadow = false end
-        elseif d:IsA("Decal") or d:IsA("Texture") then
-            d.Transparency = 1
-        elseif (d:IsA("Accessory") or d:IsA("Hat")) and Config.InvisibleHideAccessories then
-            d:Destroy()
-        end
+        elseif d:IsA("Decal") or d:IsA("Texture") then d.Transparency = 1
+        elseif (d:IsA("Accessory") or d:IsA("Hat")) and Config.InvisibleHideAccessories then d:Destroy() end
     end
     if Config.InvisibleHideName then
         local hum = char:FindFirstChildOfClass("Humanoid")
@@ -311,8 +989,7 @@ local function applyInvisible()
                 invisibleState.origNameDisplay = hum.DisplayDistanceType
             end
             hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-            hum.HealthDisplayDistance = 0
-            hum.NameDisplayDistance = 0
+            hum.HealthDisplayDistance = 0; hum.NameDisplayDistance = 0
         end
     end
 end
@@ -344,23 +1021,13 @@ local function enableInvisible()
         if not Config.InvisibleEnabled then return end
         task.wait(0.1); applyInvisible()
     end)
-    if invisibleState.childConn then invisibleState.childConn:Disconnect() end
-    local char = getLocalChar()
-    if char then
-        invisibleState.childConn = char.ChildAdded:Connect(function()
-            if Config.InvisibleEnabled then task.wait(0.05); applyInvisible() end
-        end)
-    end
 end
 local function disableInvisible()
     if not invisibleState.active then return end
     invisibleState.active = false
     restoreInvisible()
     if invisibleState.charConn then invisibleState.charConn:Disconnect(); invisibleState.charConn=nil end
-    if invisibleState.childConn then invisibleState.childConn:Disconnect(); invisibleState.childConn=nil end
 end
-
--- ========== WEAPON SKIN ==========
 local function saveOrig(part)
     if weaponSkinState.origData[part] then return end
     weaponSkinState.origData[part] = { Color=part.Color, Material=part.Material }
@@ -412,8 +1079,6 @@ local function disableWeaponSkinHooks()
     if weaponSkinState.charConn then weaponSkinState.charConn:Disconnect(); weaponSkinState.charConn=nil end
     if weaponSkinState.childConn then weaponSkinState.childConn:Disconnect(); weaponSkinState.childConn=nil end
 end
-
--- ========== NAME SPOOF ==========
 local function buildCustomPlayerList()
     if nameSpoofState.customListGui then
         nameSpoofState.customListGui:Destroy()
@@ -425,10 +1090,8 @@ local function buildCustomPlayerList()
     sg.ResetOnSpawn=false; sg.DisplayOrder=8
     sg.Parent=LocalPlayer:WaitForChild("PlayerGui")
     local frame = Instance.new("Frame")
-    frame.Size=UDim2.fromOffset(220,260)
-    frame.Position=UDim2.new(0,10,0.3,0)
-    frame.BackgroundColor3=Color3.fromRGB(24,24,30)
-    frame.BorderSizePixel=0; frame.Parent=sg
+    frame.Size=UDim2.fromOffset(220,260); frame.Position=UDim2.new(0,10,0.3,0)
+    frame.BackgroundColor3=Color3.fromRGB(24,24,30); frame.BorderSizePixel=0; frame.Parent=sg
     corner(frame,8); stroke(frame,P.border,1)
     local title = Instance.new("TextLabel")
     title.Text="Player List"; title.TextColor3=P.text
@@ -458,11 +1121,9 @@ local function buildCustomPlayerList()
             lbl.TextXAlignment=Enum.TextXAlignment.Left
             lbl.TextSize=12; lbl.Font=Enum.Font.Gotham
             if plr == LocalPlayer then
-                lbl.Text = "  " .. Config.NameSpoofDisplay
-                lbl.TextColor3 = P.accent
+                lbl.Text = "  " .. Config.NameSpoofDisplay; lbl.TextColor3 = P.accent
             else
-                lbl.Text = "  " .. plr.Name
-                lbl.TextColor3 = P.text
+                lbl.Text = "  " .. plr.Name; lbl.TextColor3 = P.text
             end
             lbl.Parent=list
         end
@@ -513,12 +1174,10 @@ local function clearNameSpoof()
     pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, true) end)
     uninstallChatSpoof()
     if nameSpoofState.customListGui then
-        nameSpoofState.customListGui:Destroy()
-        nameSpoofState.customListGui = nil
+        nameSpoofState.customListGui:Destroy(); nameSpoofState.customListGui = nil
     end
     pcall(function()
-        LocalPlayer:SetAttribute("DisplayName", nil)
-        LocalPlayer:SetAttribute("SpoofName", nil)
+        LocalPlayer:SetAttribute("DisplayName", nil); LocalPlayer:SetAttribute("SpoofName", nil)
     end)
 end
 
@@ -567,7 +1226,6 @@ local function teleportToVilla()
         local root = getLocalRoot()
         if not root then return end
         Config.VillaSavedPosition = root.Position
-        warn("[V-Suite] Villa auto-saved.")
         return
     end
     local root = getLocalRoot()
@@ -579,7 +1237,7 @@ local function teleportToBank()
     local now = os.clock()
     if now - bankState.lastTP < 0.5 then return end
     bankState.lastTP = now
-    if not Config.BankPosition then warn("[V-Suite] No bank pos."); return end
+    if not Config.BankPosition then return end
     local root = getLocalRoot()
     if not root then return end
     root.Velocity = Vector3.zero
@@ -589,11 +1247,11 @@ local function spawnVehicle()
     local now = os.clock()
     if now - vehicleSpawnState.lastSpawn < 1 then return end
     vehicleSpawnState.lastSpawn = now
-    if Config.VehicleAssetId == "" then warn("[V-Suite] Set vehicle asset ID."); return end
+    if Config.VehicleAssetId == "" then return end
     local id = tonumber(Config.VehicleAssetId)
-    if not id then warn("[V-Suite] Invalid ID."); return end
+    if not id then return end
     local ok, model = pcall(function() return game:GetService("InsertService"):LoadAsset(id) end)
-    if not ok or not model then warn("[V-Suite] Could not load vehicle."); return end
+    if not ok or not model then return end
     for _, child in ipairs(model:GetDescendants()) do
         if child:IsA("BasePart") then child.Anchored=false; child.CanCollide=true end
     end
@@ -602,49 +1260,58 @@ local function spawnVehicle()
     if root and model:IsA("Model") then
         model:PivotTo(CFrame.new(root.Position + root.CFrame.LookVector * 8 + Vector3.new(0, 3, 0)))
     end
-    warn("[V-Suite] Vehicle spawned.")
 end
 
 -- ========== KEYBINDS ==========
 UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
-    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    if input.KeyCode == Config.UIToggleKey and Win then Win.Visible = not Win.Visible; return end
-    if villaState.bindingMode then
-        if villaState.bindingMode == "villa_tp" then Config.VillaTeleportKey = input.KeyCode
-        elseif villaState.bindingMode == "villa_save" then Config.VillaSaveKey = input.KeyCode
-        elseif villaState.bindingMode == "ui" then Config.UIToggleKey = input.KeyCode
-        elseif villaState.bindingMode == "aim" then Config.AimbotKey = input.KeyCode
-        elseif villaState.bindingMode == "fakelag" then Config.FakeLagKey = input.KeyCode
-        elseif villaState.bindingMode == "bank_tp" then Config.BankTPKey = input.KeyCode
+    if input.UserInputType == Enum.UserInputType.Keyboard then
+        if input.KeyCode == Config.UIToggleKey and Win then Win.Visible = not Win.Visible; return end
+        if input.KeyCode == Config.FreecamToggleKey then
+            Config.FreecamEnabled = not Config.FreecamEnabled
+            if Config.FreecamEnabled then startFreecam() else stopFreecam() end
+            return
         end
-        villaState.bindingMode = nil
-        return
-    end
-    if input.KeyCode == Config.VillaTeleportKey and Config.VillaTeleportEnabled then
-        teleportToVilla()
-    elseif input.KeyCode == Config.VillaSaveKey then
-        local root = getLocalRoot()
-        if root then Config.VillaSavedPosition = root.Position; warn("[V-Suite] Villa saved.") end
-    elseif input.KeyCode == Config.AimbotKey then
-        if Config.AimbotKeyMode == "Hold" then aimState.holding = true
-        elseif Config.AimbotKeyMode == "Toggle" then aimState.toggled = not aimState.toggled end
-    elseif input.KeyCode == Config.FakeLagKey then
-        if Config.FakeLagMode == "Hold" then fakeLagState.holding = true
-        else fakeLagState.toggled = not fakeLagState.toggled end
-    elseif input.KeyCode == Config.BankTPKey and Config.BankTPEnabled then
-        teleportToBank()
-    elseif input.KeyCode == Config.NitroJumpKey then
-        local hum = getLocalHum()
-        if hum and hum.SeatPart then
-            local vehicle = hum.SeatPart.Parent
-            local root = vehicle and (vehicle:FindFirstChild("HumanoidRootPart") or vehicle.PrimaryPart)
-            if root then
-                local bv = Instance.new("BodyVelocity")
-                bv.MaxForce = Vector3.new(1e5,1e5,1e5)
-                bv.Velocity = Vector3.new(0, 120, 0)
-                bv.Parent = root
-                task.delay(0.4, function() pcall(function() bv:Destroy() end) end)
+        if input.KeyCode == Config.FreecamKillKey and freecamState.active then
+            freecamKill(); return
+        end
+        if villaState.bindingMode then
+            if villaState.bindingMode == "villa_tp" then Config.VillaTeleportKey = input.KeyCode
+            elseif villaState.bindingMode == "villa_save" then Config.VillaSaveKey = input.KeyCode
+            elseif villaState.bindingMode == "ui" then Config.UIToggleKey = input.KeyCode
+            elseif villaState.bindingMode == "aim" then Config.AimbotKey = input.KeyCode
+            elseif villaState.bindingMode == "fakelag" then Config.FakeLagKey = input.KeyCode
+            elseif villaState.bindingMode == "bank_tp" then Config.BankTPKey = input.KeyCode
+            elseif villaState.bindingMode == "freecam_toggle" then Config.FreecamToggleKey = input.KeyCode
+            elseif villaState.bindingMode == "freecam_kill" then Config.FreecamKillKey = input.KeyCode
+            elseif villaState.bindingMode == "carboost" then Config.CarBoostKey = input.KeyCode
+            end
+            villaState.bindingMode = nil
+            return
+        end
+        if input.KeyCode == Config.VillaTeleportKey and Config.VillaTeleportEnabled then teleportToVilla()
+        elseif input.KeyCode == Config.VillaSaveKey then
+            local root = getLocalRoot()
+            if root then Config.VillaSavedPosition = root.Position end
+        elseif input.KeyCode == Config.AimbotKey then
+            if Config.AimbotKeyMode == "Hold" then aimState.holding = true
+            elseif Config.AimbotKeyMode == "Toggle" then aimState.toggled = not aimState.toggled end
+        elseif input.KeyCode == Config.FakeLagKey then
+            if Config.FakeLagMode == "Hold" then fakeLagState.holding = true
+            else fakeLagState.toggled = not fakeLagState.toggled end
+        elseif input.KeyCode == Config.BankTPKey and Config.BankTPEnabled then teleportToBank()
+        elseif input.KeyCode == Config.NitroJumpKey then
+            local hum = getLocalHum()
+            if hum and hum.SeatPart then
+                local vehicle = hum.SeatPart.Parent
+                local root = vehicle and (vehicle:FindFirstChild("HumanoidRootPart") or vehicle.PrimaryPart)
+                if root then
+                    local bv = Instance.new("BodyVelocity")
+                    bv.MaxForce = Vector3.new(1e5,1e5,1e5)
+                    bv.Velocity = Vector3.new(0, 120, 0)
+                    bv.Parent = root
+                    task.delay(0.4, function() pcall(function() bv:Destroy() end) end)
+                end
             end
         end
     end
@@ -674,19 +1341,19 @@ local TabBar = Instance.new("Frame")
 TabBar.Size=UDim2.new(1,0,0,40)
 TabBar.BackgroundTransparency=1; TabBar.Parent=Win
 
-local tabNames = {"Combat", "Aimbot", "Survival", "Anti", "Fake Lag", "Weapon Skin", "Name Spoof", "Villa", "Settings"}
+local tabNames = {"Combat", "Aimbot", "Survival", "Anti", "Freecam", "Shop", "Fake Lag", "Weapon Skin", "Name Spoof", "Villa", "Settings"}
 for i, name in ipairs(tabNames) do
     local btn = Instance.new("TextButton")
     btn.Text = name
     btn.TextColor3 = (name=="Combat") and P.text or P.dim
-    btn.TextSize = 11; btn.Font=Enum.Font.Gotham
+    btn.TextSize = 10; btn.Font=Enum.Font.Gotham
     btn.BackgroundTransparency=1
-    btn.Size=UDim2.fromOffset(64, 40)
-    btn.Position=UDim2.fromOffset(4 + (i-1) * 66, 0)
+    btn.Size=UDim2.fromOffset(52, 40)
+    btn.Position=UDim2.fromOffset(4 + (i-1) * 54, 0)
     btn.Parent=TabBar
     local ul = Instance.new("Frame")
-    ul.Size=UDim2.new(0, 26, 0, 2)
-    ul.Position=UDim2.new(0.5, -13, 1, -2)
+    ul.Size=UDim2.new(0, 22, 0, 2)
+    ul.Position=UDim2.new(0.5, -11, 1, -2)
     ul.BackgroundColor3=P.accent; ul.BorderSizePixel=0
     ul.Visible=(name=="Combat"); ul.Parent=btn
     corner(ul,1)
@@ -718,7 +1385,7 @@ OptionsLayout.Padding=UDim.new(0,4)
 OptionsLayout.Parent=OptionsScroll
 
 StatusLbl = Instance.new("TextLabel")
-StatusLbl.Text="V-Suite v5.6"
+StatusLbl.Text="V-Suite v6.0"
 StatusLbl.TextColor3=P.text; StatusLbl.TextSize=11; StatusLbl.Font=Enum.Font.Gotham
 StatusLbl.BackgroundColor3=P.bg
 StatusLbl.BorderSizePixel=0
@@ -728,7 +1395,7 @@ StatusLbl.Position=UDim2.new(0.5,0,1,-6)
 StatusLbl.Parent=Win
 corner(StatusLbl,6); stroke(StatusLbl,P.border,1)
 
--- ========== TOGGLE ==========
+-- ========== WIDGETS ==========
 local function makeToggle(parent, initial, onChanged)
     local holder = Instance.new("Frame")
     holder.Size = UDim2.fromOffset(64, 24)
@@ -738,11 +1405,9 @@ local function makeToggle(parent, initial, onChanged)
     local gear = Instance.new("TextLabel")
     gear.Text = "⚙"
     gear.TextColor3 = initial and Color3.fromRGB(180,180,195) or P.dim
-    gear.TextSize = 18
-    gear.Font = Enum.Font.GothamBold
+    gear.TextSize = 18; gear.Font = Enum.Font.GothamBold
     gear.BackgroundTransparency = 1
     gear.Size = UDim2.fromOffset(20, 24)
-    gear.Position = UDim2.fromOffset(0, 0)
     gear.TextXAlignment = Enum.TextXAlignment.Center
     gear.TextYAlignment = Enum.TextYAlignment.Center
     gear.Parent = holder
@@ -750,23 +1415,19 @@ local function makeToggle(parent, initial, onChanged)
     pill.Size = UDim2.fromOffset(38, 20)
     pill.Position = UDim2.fromOffset(26, 2)
     pill.BackgroundColor3 = initial and P.accent or P.off
-    pill.BorderSizePixel = 0
-    pill.Parent = holder
+    pill.BorderSizePixel = 0; pill.Parent = holder
     corner(pill, 10)
     local knob = Instance.new("Frame")
     knob.Size = UDim2.fromOffset(16, 16)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
-    knob.BorderSizePixel = 0
-    knob.AnchorPoint = Vector2.new(0, 0.5)
+    knob.BorderSizePixel = 0; knob.AnchorPoint = Vector2.new(0, 0.5)
     knob.Position = initial and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
-    knob.Parent = pill
-    corner(knob, 8)
+    knob.Parent = pill; corner(knob, 8)
     local state = initial
     local btn = Instance.new("TextButton")
     btn.BackgroundTransparency = 1
     btn.Size = UDim2.fromScale(1, 1)
-    btn.Text = ""
-    btn.Parent = pill
+    btn.Text = ""; btn.Parent = pill
     btn.MouseButton1Click:Connect(function()
         state = not state
         pill.BackgroundColor3 = state and P.accent or P.off
@@ -776,7 +1437,6 @@ local function makeToggle(parent, initial, onChanged)
     end)
     return holder
 end
-
 local function makeToggleRow(parent, label, initial, onChanged, desc)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,34)
@@ -791,8 +1451,7 @@ local function makeToggleRow(parent, label, initial, onChanged, desc)
     attachTT(row, desc)
     return row
 end
-
-local function makeSlider(parent, label, min, max, default, increment, onChanged, desc, unit)
+local function makeSlider(parent, label, min, max, default, increment, onChanged, desc, unit, fmt)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,44)
     row.BackgroundTransparency=1; row.Parent=parent
@@ -802,7 +1461,7 @@ local function makeSlider(parent, label, min, max, default, increment, onChanged
     lbl.Size=UDim2.new(1,-80,0,18); lbl.Position=UDim2.fromOffset(8,0)
     lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
     local valLbl = Instance.new("TextLabel")
-    valLbl.Text=tostring(default)..(unit or "")
+    valLbl.Text = fmt and fmt(default) or (tostring(default)..(unit or ""))
     valLbl.TextColor3=P.dim; valLbl.TextSize=12; valLbl.Font=Enum.Font.Gotham
     valLbl.BackgroundTransparency=1
     valLbl.Size=UDim2.fromOffset(80,18)
@@ -819,12 +1478,10 @@ local function makeSlider(parent, label, min, max, default, increment, onChanged
     fill.BackgroundColor3=P.accent; fill.BorderSizePixel=0
     fill.Parent=track; corner(fill,2)
     local knob = Instance.new("Frame")
-    knob.Size=UDim2.fromOffset(12,12)
-    knob.AnchorPoint=Vector2.new(0.5,0.5)
+    knob.Size=UDim2.fromOffset(12,12); knob.AnchorPoint=Vector2.new(0.5,0.5)
     knob.Position=UDim2.new(pct,0,0.5,0)
-    knob.BackgroundColor3=Color3.new(1,1,1)
-    knob.BorderSizePixel=0; knob.Parent=track
-    corner(knob,6)
+    knob.BackgroundColor3=Color3.new(1,1,1); knob.BorderSizePixel=0
+    knob.Parent=track; corner(knob,6)
     local dragging = false
     local btn = Instance.new("TextButton")
     btn.BackgroundTransparency=1
@@ -835,7 +1492,7 @@ local function makeSlider(parent, label, min, max, default, increment, onChanged
         local val = min + (max-min)*rel
         val = math.floor(val/increment + 0.5) * increment
         val = math.clamp(val, min, max)
-        valLbl.Text = tostring(math.floor(val))..(unit or "")
+        valLbl.Text = fmt and fmt(val) or (tostring(math.floor(val * 100) / 100)..(unit or ""))
         fill.Size = UDim2.new(rel,0,1,0)
         knob.Position = UDim2.new(rel,0,0.5,0)
         if onChanged then onChanged(val) end
@@ -850,7 +1507,6 @@ local function makeSlider(parent, label, min, max, default, increment, onChanged
     attachTT(row, desc)
     return row
 end
-
 local function makeSectionHeader(parent, title, desc)
     local header = Instance.new("Frame")
     header.Size=UDim2.new(1,0,0,24)
@@ -863,7 +1519,6 @@ local function makeSectionHeader(parent, title, desc)
     attachTT(header, desc)
     return header
 end
-
 local function makeButtonRow(parent, label, onClick, desc)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,32)
@@ -871,17 +1526,14 @@ local function makeButtonRow(parent, label, onClick, desc)
     local btn = Instance.new("TextButton")
     btn.Size=UDim2.new(1,-16,0,26)
     btn.Position=UDim2.fromOffset(8,3)
-    btn.BackgroundColor3=P.row
-    btn.BorderSizePixel=0
-    btn.Text=label
-    btn.TextColor3=P.text; btn.TextSize=12; btn.Font=Enum.Font.Gotham
+    btn.BackgroundColor3=P.row; btn.BorderSizePixel=0
+    btn.Text=label; btn.TextColor3=P.text; btn.TextSize=12; btn.Font=Enum.Font.Gotham
     btn.Parent=row
     corner(btn,6)
     btn.MouseButton1Click:Connect(function() if onClick then onClick() end end)
     attachTT(row, desc)
     return row, btn
 end
-
 local function makeTextInput(parent, label, initial, placeholder, onChanged, desc)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,54)
@@ -893,10 +1545,8 @@ local function makeTextInput(parent, label, initial, placeholder, onChanged, des
     lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
     local box = Instance.new("TextBox")
     box.Size=UDim2.new(1,-16,0,26); box.Position=UDim2.fromOffset(8,22)
-    box.BackgroundColor3=P.bg
-    box.BorderSizePixel=0
-    box.Text=initial or ""
-    box.PlaceholderText=placeholder or ""
+    box.BackgroundColor3=P.bg; box.BorderSizePixel=0
+    box.Text=initial or ""; box.PlaceholderText=placeholder or ""
     box.PlaceholderColor3=P.dim
     box.TextColor3=P.text; box.TextSize=12; box.Font=Enum.Font.Gotham
     box.ClearTextOnFocus=false; box.Parent=row
@@ -905,7 +1555,6 @@ local function makeTextInput(parent, label, initial, placeholder, onChanged, des
     attachTT(row, desc)
     return row, box
 end
-
 local function makeKeybindRow(parent, label, key, bindingId, desc)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,32)
@@ -919,10 +1568,8 @@ local function makeKeybindRow(parent, label, key, bindingId, desc)
     local btn = Instance.new("TextButton")
     btn.Size=UDim2.fromOffset(70,22)
     btn.Position=UDim2.new(1,-74,0.5,-11)
-    btn.BackgroundColor3=P.accent
-    btn.BorderSizePixel=0
-    btn.Text="Rebind"
-    btn.TextColor3=P.text; btn.TextSize=11; btn.Font=Enum.Font.Gotham
+    btn.BackgroundColor3=P.accent; btn.BorderSizePixel=0
+    btn.Text="Rebind"; btn.TextColor3=P.text; btn.TextSize=11; btn.Font=Enum.Font.Gotham
     btn.Parent=row; corner(btn,6)
     btn.MouseButton1Click:Connect(function()
         villaState.bindingMode = bindingId
@@ -931,7 +1578,6 @@ local function makeKeybindRow(parent, label, key, bindingId, desc)
     attachTT(row, desc)
     return row
 end
-
 local function makeColorPicker(parent, initial, onChanged, desc)
     local row = Instance.new("Frame")
     row.Size=UDim2.new(1,0,0,80)
@@ -948,39 +1594,54 @@ local function makeColorPicker(parent, initial, onChanged, desc)
         Color3.fromRGB(255,130,40), Color3.fromRGB(220,220,230),
     }
     local selected = initial
-    local swatchSize = 32
-    local gap = 6
-    local startX = 8
-    local startY = 24
+    local swatchSize = 32; local gap = 6; local startX = 8; local startY = 24
     local swatchFrames = {}
     for i, col in ipairs(PRESETS) do
         local swatch = Instance.new("Frame")
         swatch.Size = UDim2.fromOffset(swatchSize, swatchSize)
         swatch.Position = UDim2.fromOffset(startX + ((i-1) % 8) * (swatchSize + gap), startY)
-        swatch.BackgroundColor3 = col
-        swatch.BorderSizePixel = 0
-        swatch.Parent = row
-        corner(swatch, 6)
+        swatch.BackgroundColor3 = col; swatch.BorderSizePixel = 0
+        swatch.Parent = row; corner(swatch, 6)
         local selStroke = Instance.new("UIStroke")
-        selStroke.Color = Color3.new(1,1,1)
-        selStroke.Thickness = 2
+        selStroke.Color = Color3.new(1,1,1); selStroke.Thickness = 2
         selStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-        selStroke.Enabled = (col == selected)
-        selStroke.Parent = swatch
+        selStroke.Enabled = (col == selected); selStroke.Parent = swatch
         swatchFrames[i] = { stroke=selStroke, color=col }
         local btn = Instance.new("TextButton")
-        btn.BackgroundTransparency = 1
-        btn.Size = UDim2.fromScale(1,1)
-        btn.Text = ""
-        btn.Parent = swatch
+        btn.BackgroundTransparency = 1; btn.Size = UDim2.fromScale(1,1)
+        btn.Text = ""; btn.Parent = swatch
         btn.MouseButton1Click:Connect(function()
             selected = col
-            for _, sf in ipairs(swatchFrames) do
-                sf.stroke.Enabled = (sf.color == selected)
-            end
+            for _, sf in ipairs(swatchFrames) do sf.stroke.Enabled = (sf.color == selected) end
             if onChanged then onChanged(col) end
         end)
     end
+    attachTT(row, desc)
+    return row
+end
+local function makeDropdown(parent, label, options, initial, onChanged, desc)
+    local row = Instance.new("Frame")
+    row.Size=UDim2.new(1,0,0,32)
+    row.BackgroundTransparency=1; row.Parent=parent
+    local lbl = Instance.new("TextLabel")
+    lbl.Text=label; lbl.TextColor3=P.text; lbl.TextSize=12; lbl.Font=Enum.Font.Gotham
+    lbl.BackgroundTransparency=1
+    lbl.Size=UDim2.new(0.4,0,1,0); lbl.Position=UDim2.fromOffset(8,0)
+    lbl.TextXAlignment=Enum.TextXAlignment.Left; lbl.Parent=row
+    local idx = 1
+    for i, opt in ipairs(options) do if opt == initial then idx = i; break end end
+    local btn = Instance.new("TextButton")
+    btn.Size=UDim2.new(0.6,-12,0,24)
+    btn.Position=UDim2.new(0.4,0,0.5,-12)
+    btn.BackgroundColor3=P.bg; btn.BorderSizePixel=0
+    btn.Text=options[idx]; btn.TextColor3=P.text; btn.TextSize=12; btn.Font=Enum.Font.Gotham
+    btn.Parent=row
+    corner(btn,6); stroke(btn,P.border,1)
+    btn.MouseButton1Click:Connect(function()
+        idx = idx % #options + 1
+        btn.Text = options[idx]
+        if onChanged then onChanged(options[idx]) end
+    end)
     attachTT(row, desc)
     return row
 end
@@ -994,64 +1655,95 @@ end
 
 local function buildCombatTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Wallbang", "Un seul toggle pour tout activer : murs, voitures, joueurs à terre, joueurs en véhicule.")
+    makeSectionHeader(OptionsScroll, "Wallbang", "Un seul toggle pour tout activer.")
     makeToggleRow(OptionsScroll, "Wallbang", Config.Wallbang, function(v)
-        Config.Wallbang = v
-        Config.WallbangAllWalls = v
-        Config.WallbangAllCars = v
-        Config.WallbangDowned = v
-        Config.HitPlayersInCars = v
-        task.defer(function()
-            if tabState.current == "Combat" then buildCombatTab() end
-        end)
-    end, "Master toggle — active tout le wallbang d'un coup.")
+        Config.Wallbang = v; Config.WallbangAllWalls = v; Config.WallbangAllCars = v
+        Config.WallbangDowned = v; Config.HitPlayersInCars = v
+        task.defer(function() if tabState.current == "Combat" then buildCombatTab() end end)
+    end, "Master toggle.")
+    makeSectionHeader(OptionsScroll, "Wallbang Overrides", "Contrôle fin.")
+    makeToggleRow(OptionsScroll, "All Walls", Config.WallbangAllWalls, function(v) Config.WallbangAllWalls=v end, "Neutralise murs.")
+    makeToggleRow(OptionsScroll, "All Cars", Config.WallbangAllCars, function(v) Config.WallbangAllCars=v end, "Traverse véhicules.")
+    makeToggleRow(OptionsScroll, "Downed Targets", Config.WallbangDowned, function(v) Config.WallbangDowned=v end, "Joueurs à terre.")
+    makeToggleRow(OptionsScroll, "Hit Players In Cars", Config.HitPlayersInCars, function(v) Config.HitPlayersInCars=v end, "Joueurs en véhicule.")
 
-    makeSectionHeader(OptionsScroll, "Wallbang Overrides", "Contrôle fin — si tu désactives un truc ici, ça reste désactivé même avec Wallbang ON.")
-    makeToggleRow(OptionsScroll, "All Walls", Config.WallbangAllWalls, function(v) Config.WallbangAllWalls=v end, "Neutralise tous les murs.")
-    makeToggleRow(OptionsScroll, "All Cars", Config.WallbangAllCars, function(v) Config.WallbangAllCars=v end, "Les balles traversent les véhicules.")
-    makeToggleRow(OptionsScroll, "Downed Targets", Config.WallbangDowned, function(v) Config.WallbangDowned=v end, "Cible les joueurs à terre.")
-    makeToggleRow(OptionsScroll, "Hit Players In Cars", Config.HitPlayersInCars, function(v) Config.HitPlayersInCars=v end, "Cible aussi les joueurs en véhicule.")
+    -- ========== HITBOX BOX (NEW) ==========
+    makeSectionHeader(OptionsScroll, "Hitbox Box", "Carré rouge autour des joueurs. Tant que t'es dedans → dégâts.")
+    makeToggleRow(OptionsScroll, "Enable Hitbox Box", Config.HitboxBoxEnabled, function(v) Config.HitboxBoxEnabled=v end,
+        "Active le carré rouge de dégâts.")
+    makeSlider(OptionsScroll, "Box Size", 5, 30, Config.HitboxBoxSize, 1, function(v) Config.HitboxBoxSize=v end,
+        "Taille du carré rouge en studs. Plus grand = plus facile à toucher.", "s")
+    makeSlider(OptionsScroll, "Damage per Tick", 1, 100, Config.HitboxBoxDamage, 1, function(v) Config.HitboxBoxDamage=v end,
+        "Dégâts infligés par tick quand tu es dans le carré.")
+    makeSlider(OptionsScroll, "Damage Interval", 0.05, 0.5, Config.HitboxBoxInterval, 0.05, function(v) Config.HitboxBoxInterval=v end,
+        "Intervalle entre chaque tick de dégâts.", "s")
+    makeSlider(OptionsScroll, "Range", 100, 2000, Config.HitboxBoxRange, 50, function(v) Config.HitboxBoxRange=v end,
+        "Distance max de détection (studs).")
+    makeToggleRow(OptionsScroll, "Show Red Box", Config.HitboxBoxVisual, function(v) Config.HitboxBoxVisual=v end,
+        "Affiche le carré rouge visuellement.")
+    makeSlider(OptionsScroll, "Box Transparency", 0, 1, Config.HitboxBoxTransparency, 0.05, function(v) Config.HitboxBoxTransparency=v end,
+        "Transparence du carré (0 = opaque, 1 = invisible).")
+    makeToggleRow(OptionsScroll, "Only Inside Box", Config.HitboxBoxOnlyInside, function(v) Config.HitboxBoxOnlyInside=v end,
+        "Si ON : dégâts seulement quand tu es dans le carré. Si OFF : dégâts en continu.")
+    makeToggleRow(OptionsScroll, "Follow Player", Config.HitboxBoxFollowPlayer, function(v) Config.HitboxBoxFollowPlayer=v end,
+        "Le carré suit la cible en temps réel.")
+    makeToggleRow(OptionsScroll, "Ignore Whitelist", Config.HitboxBoxIgnoreWhitelist, function(v) Config.HitboxBoxIgnoreWhitelist=v end,
+        "Ignore les joueurs whitelistés.")
 
-    makeSectionHeader(OptionsScroll, "Silent Aim", "Tire sur la cible sans bouger la caméra.")
-    makeToggleRow(OptionsScroll, "Silent Aim", Config.SilentAim, function(v) Config.SilentAim=v end, "Redirige les tirs vers la cible.")
-    makeSlider(OptionsScroll, "Silent FOV", 10, 300, Config.SilentAimFOV, 5, function(v) Config.SilentAimFOV=v end, "FOV du silent aim.")
-    makeSlider(OptionsScroll, "Silent Distance", 100, 1500, Config.SilentAimDistance, 50, function(v) Config.SilentAimDistance=v end, "Distance max.")
+    makeSectionHeader(OptionsScroll, "Cheater Priority", "Priorise les cheaters.")
+    makeToggleRow(OptionsScroll, "Prioritize Cheaters", Config.PrioritizeCheaters, function(v) Config.PrioritizeCheaters=v end, "Cible les cheaters en priorité.")
 
-    makeSectionHeader(OptionsScroll, "Ragebot", "Tire automatiquement dans le FOV.")
-    makeToggleRow(OptionsScroll, "Ragebot", Config.Ragebot, function(v) Config.Ragebot=v end, "Active le ragebot.")
-    makeToggleRow(OptionsScroll, "Auto Fire", Config.RagebotAutoFire, function(v) Config.RagebotAutoFire=v end, "Le ragebot tire tout seul.")
+    makeSectionHeader(OptionsScroll, "Super Jump", "Saut renforcé.")
+    makeToggleRow(OptionsScroll, "Super Jump Player", Config.SuperJumpEnabled, function(v) Config.SuperJumpEnabled=v end, "Espace = saut boosté.")
+    makeSlider(OptionsScroll, "Player Jump Power", 100, 800, Config.SuperJumpPower, 20, function(v) Config.SuperJumpPower=v end, "Puissance saut joueur.")
+    makeToggleRow(OptionsScroll, "Super Jump Car", Config.SuperJumpCarEnabled, function(v) Config.SuperJumpCarEnabled=v end, "Espace = saut voiture.")
+    makeSlider(OptionsScroll, "Car Jump Power", 50, 500, Config.SuperJumpCarPower, 10, function(v) Config.SuperJumpCarPower=v end, "Puissance saut voiture.")
 
-    makeSectionHeader(OptionsScroll, "Combat Misc", "Réglages annexes.")
+    makeSectionHeader(OptionsScroll, "Car Boost", "Boost véhicule.")
+    makeToggleRow(OptionsScroll, "Enable Car Boost", Config.CarBoostEnabled, function(v) Config.CarBoostEnabled=v end, "Maintenir touche.")
+    makeSlider(OptionsScroll, "Boost Power", 5000, 50000, Config.CarBoostPower, 1000, function(v) Config.CarBoostPower=v end, "Force.")
+    makeKeybindRow(OptionsScroll, "Boost Key", Config.CarBoostKey, "carboost", "Touche boost.")
+
+    makeSectionHeader(OptionsScroll, "Silent Aim", "Redirige tirs.")
+    makeToggleRow(OptionsScroll, "Silent Aim", Config.SilentAim, function(v) Config.SilentAim=v end, "Active.")
+    makeSlider(OptionsScroll, "Silent FOV", 10, 300, Config.SilentAimFOV, 5, function(v) Config.SilentAimFOV=v end, "FOV.")
+    makeSlider(OptionsScroll, "Silent Distance", 100, 1500, Config.SilentAimDistance, 50, function(v) Config.SilentAimDistance=v end, "Distance.")
+
+    makeSectionHeader(OptionsScroll, "Ragebot", "Auto fire.")
+    makeToggleRow(OptionsScroll, "Ragebot", Config.Ragebot, function(v) Config.Ragebot=v end, "Active.")
+    makeToggleRow(OptionsScroll, "Auto Fire", Config.RagebotAutoFire, function(v) Config.RagebotAutoFire=v end, "Auto.")
+
+    makeSectionHeader(OptionsScroll, "Combat Misc", "Annexes.")
     makeToggleRow(OptionsScroll, "No Reload", Config.NoReload, function(v) Config.NoReload=v end, "Chargeur infini.")
-    makeToggleRow(OptionsScroll, "No Spread", Config.NoSpread, function(v) Config.NoSpread=v end, "Supprime la dispersion.")
-    makeToggleRow(OptionsScroll, "No Recoil", Config.NoRecoil, function(v) Config.NoRecoil=v end, "Supprime le recul.")
-    makeToggleRow(OptionsScroll, "Rapid Fire", Config.RapidFire, function(v) Config.RapidFire=v end, "Tire aussi vite que possible.")
-    makeToggleRow(OptionsScroll, "Full Auto", Config.FullAuto, function(v) Config.FullAuto=v end, "Force toutes les armes en auto.")
-    makeToggleRow(OptionsScroll, "Bullet Tracers", Config.BulletTracers, function(v) Config.BulletTracers=v end, "Ligne visuelle entre toi et la cible.")
-    makeToggleRow(OptionsScroll, "Hitmarkers", Config.Hitmarkers, function(v) Config.Hitmarkers=v end, "Croix rouge au centre quand tu touches.")
-    makeToggleRow(OptionsScroll, "Auto Trigger", Config.AutoTrigger, function(v) Config.AutoTrigger=v end, "Clique auto quand une cible est dans le FOV.")
+    makeToggleRow(OptionsScroll, "No Spread", Config.NoSpread, function(v) Config.NoSpread=v end, "Pas de dispersion.")
+    makeToggleRow(OptionsScroll, "No Recoil", Config.NoRecoil, function(v) Config.NoRecoil=v end, "Pas de recul.")
+    makeToggleRow(OptionsScroll, "Rapid Fire", Config.RapidFire, function(v) Config.RapidFire=v end, "Cadence rapide.")
+    makeToggleRow(OptionsScroll, "Full Auto", Config.FullAuto, function(v) Config.FullAuto=v end, "Auto.")
+    makeToggleRow(OptionsScroll, "Bullet Tracers", Config.BulletTracers, function(v) Config.BulletTracers=v end, "Tracers.")
+    makeToggleRow(OptionsScroll, "Hitmarkers", Config.Hitmarkers, function(v) Config.Hitmarkers=v end, "Hitmarkers.")
+    makeToggleRow(OptionsScroll, "Auto Trigger", Config.AutoTrigger, function(v) Config.AutoTrigger=v end, "Trigger auto.")
 end
 
 local function buildAimbotTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Aimbot", "Réglages généraux de l'aimbot.")
-    makeToggleRow(OptionsScroll, "Aimbot", Config.AimbotEnabled, function(v) Config.AimbotEnabled=v end, "Active l'aimbot.")
+    makeSectionHeader(OptionsScroll, "Aimbot", "Réglages.")
+    makeToggleRow(OptionsScroll, "Aimbot", Config.AimbotEnabled, function(v) Config.AimbotEnabled=v end, "Active.")
     makeToggleRow(OptionsScroll, "Hold Key", Config.AimbotKeyMode=="Hold", function(v)
         Config.AimbotKeyMode = v and "Hold" or "Toggle"
-    end, "Hold = maintenir la touche. Sinon Toggle.")
-    makeKeybindRow(OptionsScroll, "Aimbot Key", Config.AimbotKey, "aim", "Touche qui active l'aimbot.")
-    makeSlider(OptionsScroll, "FOV", 10, 300, Config.AimbotFOV, 5, function(v) Config.AimbotFOV=v end, "Rayon de recherche.")
-    makeSlider(OptionsScroll, "Max Distance", 100, 1500, Config.AimbotMaxDistance, 50, function(v) Config.AimbotMaxDistance=v end, "Distance max.")
-    makeSlider(OptionsScroll, "Smooth", 0, 100, Config.AimbotSmooth, 1, function(v) Config.AimbotSmooth=v end, "Lissage de la visée.")
-    makeSlider(OptionsScroll, "Hit Chance", 0, 100, Config.AimbotHitChance, 5, function(v) Config.AimbotHitChance=v end, "Probabilité de hit par tir.")
-    makeToggleRow(OptionsScroll, "Humanize", Config.AimbotHumanize, function(v) Config.AimbotHumanize=v end, "Décalage aléatoire.")
-    makeToggleRow(OptionsScroll, "Prediction", Config.AimbotPrediction, function(v) Config.AimbotPrediction=v end, "Anticipe le mouvement.")
-    makeToggleRow(OptionsScroll, "Circle FOV", Config.AimbotCircleFOV, function(v) Config.AimbotCircleFOV=v end, "Cercle visuel autour du curseur.")
+    end, "Hold/Toggle.")
+    makeKeybindRow(OptionsScroll, "Aimbot Key", Config.AimbotKey, "aim", "Touche.")
+    makeSlider(OptionsScroll, "FOV", 10, 300, Config.AimbotFOV, 5, function(v) Config.AimbotFOV=v end, "Rayon.")
+    makeSlider(OptionsScroll, "Max Distance", 100, 1500, Config.AimbotMaxDistance, 50, function(v) Config.AimbotMaxDistance=v end, "Distance.")
+    makeSlider(OptionsScroll, "Smooth", 0, 100, Config.AimbotSmooth, 1, function(v) Config.AimbotSmooth=v end, "Lissage.")
+    makeSlider(OptionsScroll, "Hit Chance", 0, 100, Config.AimbotHitChance, 5, function(v) Config.AimbotHitChance=v end, "Chance.")
+    makeToggleRow(OptionsScroll, "Humanize", Config.AimbotHumanize, function(v) Config.AimbotHumanize=v end, "Aléatoire.")
+    makeToggleRow(OptionsScroll, "Prediction", Config.AimbotPrediction, function(v) Config.AimbotPrediction=v end, "Anticipe.")
+    makeToggleRow(OptionsScroll, "Circle FOV", Config.AimbotCircleFOV, function(v) Config.AimbotCircleFOV=v end, "Cercle.")
 end
 
 local function buildSurvivalTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Survival", "Modes de survie.")
+    makeSectionHeader(OptionsScroll, "Survival", "Survie.")
     makeToggleRow(OptionsScroll, "God Mode", Config.GodMode, function(v)
         Config.GodMode = v
         if v and not godConn then
@@ -1065,7 +1757,7 @@ local function buildSurvivalTab()
             local hum = getLocalHum()
             if hum and hum.Health > 100 then hum.MaxHealth=100; hum.Health=100 end
         end
-    end, "Force tes HP à 1 000 000.")
+    end, "HP infini.")
     makeToggleRow(OptionsScroll, "Noclip", Config.Noclip, function(v)
         Config.Noclip = v
         if v and not noclipConn then
@@ -1080,166 +1772,202 @@ local function buildSurvivalTab()
         elseif not v and noclipConn then
             noclipConn:Disconnect(); noclipConn = nil
         end
-    end, "Traverse les murs et le sol.")
+    end, "Traverse murs.")
     makeToggleRow(OptionsScroll, "Invisible", Config.InvisibleEnabled, function(v)
         Config.InvisibleEnabled = v
         if v then enableInvisible() else disableInvisible() end
-    end, "Tout devient invisible.")
+    end, "Invisible.")
 
-    makeSectionHeader(OptionsScroll, "Movement", "Vitesse, saut, comportement.")
-    makeToggleRow(OptionsScroll, "Speed Boost", Config.SpeedBoostEnabled, function(v) Config.SpeedBoostEnabled=v end, "Force la vitesse de marche.")
-    makeSlider(OptionsScroll, "Walk Speed", 16, 300, Config.WalkSpeed, 4, function(v) Config.WalkSpeed=v end, "Vitesse de marche.")
-    makeToggleRow(OptionsScroll, "Jump Boost", Config.JumpBoostEnabled, function(v) Config.JumpBoostEnabled=v end, "Force la puissance de saut.")
-    makeSlider(OptionsScroll, "Jump Power", 50, 500, Config.JumpPower, 10, function(v) Config.JumpPower=v end, "Puissance de saut.")
-    makeToggleRow(OptionsScroll, "No Ragdoll", Config.NoRagdoll, function(v) Config.NoRagdoll=v end, "Désactive le ragdoll.")
+    makeSectionHeader(OptionsScroll, "Omni Movement", "Strafe libre.")
+    makeToggleRow(OptionsScroll, "Enable Omni Move", Config.OmniMoveEnabled, function(v) Config.OmniMoveEnabled=v end, "WASD strafe.")
+    makeSlider(OptionsScroll, "Omni Speed", 16, 200, Config.OmniMoveSpeed, 4, function(v) Config.OmniMoveSpeed=v end, "Vitesse.")
 
-    makeSectionHeader(OptionsScroll, "Freeze Aura", "Gèle les joueurs autour de toi.")
-    makeToggleRow(OptionsScroll, "Freeze Aura", Config.FreezeAuraEnabled, function(v) Config.FreezeAuraEnabled=v end, "Gèle les joueurs dans le rayon.")
-    makeSlider(OptionsScroll, "Freeze Radius", 5, 100, Config.FreezeAuraRadius, 5, function(v) Config.FreezeAuraRadius=v end, "Rayon de l'aura.")
+    makeSectionHeader(OptionsScroll, "Movement", "Vitesse/saut.")
+    makeToggleRow(OptionsScroll, "Speed Boost", Config.SpeedBoostEnabled, function(v) Config.SpeedBoostEnabled=v end, "Force vitesse.")
+    makeSlider(OptionsScroll, "Walk Speed", 16, 300, Config.WalkSpeed, 4, function(v) Config.WalkSpeed=v end, "Vitesse.")
+    makeToggleRow(OptionsScroll, "Jump Boost", Config.JumpBoostEnabled, function(v) Config.JumpBoostEnabled=v end, "Force saut.")
+    makeSlider(OptionsScroll, "Jump Power", 50, 500, Config.JumpPower, 10, function(v) Config.JumpPower=v end, "Puissance.")
+    makeToggleRow(OptionsScroll, "No Ragdoll", Config.NoRagdoll, function(v) Config.NoRagdoll=v end, "No ragdoll.")
+
+    makeSectionHeader(OptionsScroll, "Freeze Aura", "Gèle joueurs.")
+    makeToggleRow(OptionsScroll, "Freeze Aura", Config.FreezeAuraEnabled, function(v) Config.FreezeAuraEnabled=v end, "Active.")
+    makeSlider(OptionsScroll, "Freeze Radius", 5, 100, Config.FreezeAuraRadius, 5, function(v) Config.FreezeAuraRadius=v end, "Rayon.")
 end
 
 local function buildAntiTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Anti-Flycar Kill", "Tue quiconque conduit un véhicule modifié pour voler.")
-    makeToggleRow(OptionsScroll, "Enable Anti-Flycar", Config.AntiFlycarEnabled, function(v) Config.AntiFlycarEnabled=v end,
-        "Détecte les véhicules qui volent (BodyVelocity/BodyGyro/VectorForce/AlignPosition, marqueur VSuite, Y-vel élevée) et agit.")
-    makeToggleRow(OptionsScroll, "Kill Driver", Config.AntiFlycarKillDriver, function(v) Config.AntiFlycarKillDriver=v end,
-        "Tue le conducteur du véhicule détecté (Health=0).")
-    makeToggleRow(OptionsScroll, "Delete Vehicle", Config.AntiFlycarDeleteCar, function(v) Config.AntiFlycarDeleteCar=v end,
-        "Détruit le véhicule détecté après avoir tué le conducteur.")
-    makeSlider(OptionsScroll, "Detection Range", 100, 5000, Config.AntiFlycarRange, 100, function(v) Config.AntiFlycarRange=v end,
-        "Distance max pour détecter un flycar (studs).")
-    makeToggleRow(OptionsScroll, "Notify", Config.AntiFlycarNotify, function(v) Config.AntiFlycarNotify=v end,
-        "Affiche un message dans la console quand un flycar est neutralisé.")
-    makeToggleRow(OptionsScroll, "Ignore Whitelist", Config.AntiFlycarIgnoreWhitelist, function(v) Config.AntiFlycarIgnoreWhitelist=v end,
-        "Si activé, ignore la whitelist (kill même les whitelistés).")
+    makeSectionHeader(OptionsScroll, "Anti-Aim Detection", "Détecte anti-aim.")
+    makeToggleRow(OptionsScroll, "Enable Anti-Aim Detect", Config.AntiAimDetectEnabled, function(v) Config.AntiAimDetectEnabled=v end, "Active.")
+    makeToggleRow(OptionsScroll, "ESP Marker", Config.AntiAimDetectESP, function(v) Config.AntiAimDetectESP=v end, "Tag.")
+    makeToggleRow(OptionsScroll, "Notify", Config.AntiAimDetectNotify, function(v) Config.AntiAimDetectNotify=v end, "Log.")
+    makeToggleRow(OptionsScroll, "Kill on Detect", Config.AntiAimDetectKill, function(v) Config.AntiAimDetectKill=v end, "Tue.")
+    makeToggleRow(OptionsScroll, "Ignore Whitelist", Config.AntiAimDetectIgnoreWhitelist, function(v) Config.AntiAimDetectIgnoreWhitelist=v end, "Ignore whitelist.")
+    makeSlider(OptionsScroll, "Scan Range", 50, 2000, Config.AntiAimDetectRange, 50, function(v) Config.AntiAimDetectRange=v end, "Distance.")
+    makeSlider(OptionsScroll, "Scan Interval", 0.05, 1.0, Config.AntiAimDetectInterval, 0.05, function(v) Config.AntiAimDetectInterval=v end, "Intervalle.", "s")
+    makeSlider(OptionsScroll, "Spin Threshold", 120, 1440, Config.AntiAimSpinThreshold, 30, function(v) Config.AntiAimSpinThreshold=v end, "Seuil SPIN.", "°/s")
+    makeSlider(OptionsScroll, "Head Snap", 240, 2880, Config.AntiAimHeadSnapThreshold, 60, function(v) Config.AntiAimHeadSnapThreshold=v end, "Seuil HEADSNAP.", "°/s")
+    makeSlider(OptionsScroll, "Jitter Threshold", 2, 10, Config.AntiAimJitterThreshold, 1, function(v) Config.AntiAimJitterThreshold=v end, "Flips.")
+    makeSlider(OptionsScroll, "Desync Dot", -1.0, 0.0, Config.AntiAimDesyncDot, 0.1, function(v) Config.AntiAimDesyncDot=v end, "Dot.")
 
-    makeSectionHeader(OptionsScroll, "Anti-Joueur", "Protections personnelles automatiques.")
-    makeToggleRow(OptionsScroll, "Anti-AFK", Config.AntiAFK, function(v) Config.AntiAFK=v end,
-        "Envoie un clic virtuel toutes les 25s pour ne pas être AFK-kick.")
-    makeToggleRow(OptionsScroll, "Anti-Kick", Config.AntiKick, function(v) Config.AntiKick=v end,
-        "Hook les appels de kick côté client (bloque les kicks locaux).")
-    makeToggleRow(OptionsScroll, "Anti-Arrest", Config.AntiArrest, function(v) Config.AntiArrest=v end,
-        "Empêche le serveur de te mettre en état 'arrested' (bloque le ragdoll forcé).")
-    makeToggleRow(OptionsScroll, "Anti-Knock", Config.AntiKnock, function(v) Config.AntiKnock=v end,
-        "Réduit les knockbacks (velocity XZ clamp).")
-    makeToggleRow(OptionsScroll, "Anti-Slow", Config.AntiSlow, function(v) Config.AntiSlow=v end,
-        "Force WalkSpeed minimum si le serveur tente de te ralentir.")
-    makeToggleRow(OptionsScroll, "Anti-Ragdoll", Config.AntiRagdoll, function(v) Config.AntiRagdoll=v end,
-        "Désactive les états Ragdoll et FallingDown du Humanoid.")
+    makeSectionHeader(OptionsScroll, "Anti-Flycar Kill", "Tue les flycars.")
+    makeToggleRow(OptionsScroll, "Enable Anti-Flycar", Config.AntiFlycarEnabled, function(v) Config.AntiFlycarEnabled=v end, "Active.")
+    makeToggleRow(OptionsScroll, "Kill Driver", Config.AntiFlycarKillDriver, function(v) Config.AntiFlycarKillDriver=v end, "Tue conducteur.")
+    makeToggleRow(OptionsScroll, "Delete Vehicle", Config.AntiFlycarDeleteCar, function(v) Config.AntiFlycarDeleteCar=v end, "Détruit véhicule.")
+    makeSlider(OptionsScroll, "Detection Range", 100, 5000, Config.AntiFlycarRange, 100, function(v) Config.AntiFlycarRange=v end, "Distance.")
+    makeToggleRow(OptionsScroll, "Notify", Config.AntiFlycarNotify, function(v) Config.AntiFlycarNotify=v end, "Log.")
+    makeToggleRow(OptionsScroll, "Ignore Whitelist", Config.AntiFlycarIgnoreWhitelist, function(v) Config.AntiFlycarIgnoreWhitelist=v end, "Ignore whitelist.")
 
-    makeSectionHeader(OptionsScroll, "Anti-Exploit", "Défense basique contre les autres joueurs.")
-    makeToggleRow(OptionsScroll, "Anti-God", Config.AntiGod, function(v) Config.AntiGod=v end,
-        "Si un joueur a 1 000 000+ HP, force ses dégâts de contact à 0.")
-    makeToggleRow(OptionsScroll, "Anti-Speed", Config.AntiSpeed, function(v) Config.AntiSpeed=v end,
-        "Détecte les joueurs qui bougent plus vite que Anti-Speed-Max et log.")
-    makeSlider(OptionsScroll, "Anti-Speed Max", 20, 300, Config.AntiSpeedMax, 4, function(v) Config.AntiSpeedMax=v end,
-        "Vitesse max tolérée (studs/s) avant d'être considéré comme cheat.")
-    makeToggleRow(OptionsScroll, "Anti-FlyChar", Config.AntiFlyChar, function(v) Config.AntiFlyChar=v end,
-        "Détecte les joueurs qui volent à pied (Y-vel > Anti-Fly-Char-Y) et log.")
-    makeSlider(OptionsScroll, "Anti-Fly-Char Y", 5, 200, Config.AntiFlyCharY, 5, function(v) Config.AntiFlyCharY=v end,
-        "Vitesse verticale (studs/s) considérée comme vol.")
+    makeSectionHeader(OptionsScroll, "Anti-Joueur", "Protections.")
+    makeToggleRow(OptionsScroll, "Anti-AFK", Config.AntiAFK, function(v) Config.AntiAFK=v end, "AFK.")
+    makeToggleRow(OptionsScroll, "Anti-Kick", Config.AntiKick, function(v) Config.AntiKick=v end, "Kick.")
+    makeToggleRow(OptionsScroll, "Anti-Arrest", Config.AntiArrest, function(v) Config.AntiArrest=v end, "Arrest.")
+    makeToggleRow(OptionsScroll, "Anti-Knock", Config.AntiKnock, function(v) Config.AntiKnock=v end, "Knock.")
+    makeToggleRow(OptionsScroll, "Anti-Slow", Config.AntiSlow, function(v) Config.AntiSlow=v end, "Slow.")
+    makeToggleRow(OptionsScroll, "Anti-Ragdoll", Config.AntiRagdoll, function(v) Config.AntiRagdoll=v end, "Ragdoll.")
 
-    makeSectionHeader(OptionsScroll, "Info", "Compteurs et actions manuelles.")
+    makeSectionHeader(OptionsScroll, "Anti-Exploit", "Défense.")
+    makeToggleRow(OptionsScroll, "Anti-God", Config.AntiGod, function(v) Config.AntiGod=v end, "Force HP=100.")
+    makeToggleRow(OptionsScroll, "Anti-Speed", Config.AntiSpeed, function(v) Config.AntiSpeed=v end, "Détecte speed.")
+    makeSlider(OptionsScroll, "Anti-Speed Max", 20, 300, Config.AntiSpeedMax, 4, function(v) Config.AntiSpeedMax=v end, "Vitesse max.")
+    makeToggleRow(OptionsScroll, "Anti-FlyChar", Config.AntiFlyChar, function(v) Config.AntiFlyChar=v end, "Détecte fly.")
+    makeSlider(OptionsScroll, "Anti-Fly-Char Y", 5, 200, Config.AntiFlyCharY, 5, function(v) Config.AntiFlyCharY=v end, "Y-vel.")
+
+    makeSectionHeader(OptionsScroll, "Info", "Actions.")
+    makeButtonRow(OptionsScroll, "Scan Anti-Aim Now", function()
+        if not Config.AntiAimDetectEnabled then Config.AntiAimDetectEnabled = true end
+        antiAimState.lastScan = 0; detectAntiAim()
+    end, "Scan.")
     makeButtonRow(OptionsScroll, "Scan Flycars Now", function()
         if not Config.AntiFlycarEnabled then Config.AntiFlycarEnabled = true end
-        antiState.lastScan = 0
-        checkAntiFlycar()
-        warn("[V-Suite ANTI] Manual scan done. Total kills: " .. tostring(antiState.flycarLog))
-    end, "Force un scan immédiat de tous les flycars.")
+        antiState.lastScan = 0; checkAntiFlycar()
+    end, "Scan.")
+end
+
+local function buildFreecamTab()
+    clearScroll()
+    makeSectionHeader(OptionsScroll, "Freecam", "Caméra libre + kill.")
+    makeToggleRow(OptionsScroll, "Enable Freecam", Config.FreecamEnabled, function(v)
+        Config.FreecamEnabled = v
+        if v then startFreecam() else stopFreecam() end
+    end, "Active.")
+    makeKeybindRow(OptionsScroll, "Toggle Key", Config.FreecamToggleKey, "freecam_toggle", "Toggle.")
+    makeSlider(OptionsScroll, "Camera Speed", 10, 500, Config.FreecamSpeed, 10, function(v) Config.FreecamSpeed=v end, "Vitesse.")
+    makeToggleRow(OptionsScroll, "Kill Enabled", Config.FreecamKillEnabled, function(v) Config.FreecamKillEnabled=v end, "Autorise kill.")
+    makeKeybindRow(OptionsScroll, "Kill Key", Config.FreecamKillKey, "freecam_kill", "Kill.")
+    makeSectionHeader(OptionsScroll, "Contrôles", "Actions.")
+    makeButtonRow(OptionsScroll, "Start Freecam", function() startFreecam() end, "Démarre.")
+    makeButtonRow(OptionsScroll, "Stop Freecam", function() stopFreecam() end, "Arrête.")
+end
+
+local function buildShopTab()
+    clearScroll()
+    makeSectionHeader(OptionsScroll, "Shop ESP", "Objets magasin + rareté.")
+    makeToggleRow(OptionsScroll, "Enable Shop ESP", Config.ShopESPEnabled, function(v) Config.ShopESPEnabled=v end, "Active.")
+    makeToggleRow(OptionsScroll, "Show Rarity", Config.ShopESPShowRarity, function(v) Config.ShopESPShowRarity=v end, "Rareté.")
+    makeToggleRow(OptionsScroll, "Show Name", Config.ShopESPShowName, function(v) Config.ShopESPShowName=v end, "Nom.")
+    makeToggleRow(OptionsScroll, "Ignore Common", Config.ShopESPIgnoreCommon, function(v) Config.ShopESPIgnoreCommon=v end, "Cache common.")
+    makeSlider(OptionsScroll, "Scan Range", 50, 2000, Config.ShopESPRange, 50, function(v) Config.ShopESPRange=v end, "Distance.")
+    makeSectionHeader(OptionsScroll, "Détails", "Info.")
+    makeButtonRow(OptionsScroll, "Scan Now", function()
+        if not Config.ShopESPEnabled then Config.ShopESPEnabled = true end
+        shopState.lastScan = 0; scanShopItems()
+    end, "Force scan.")
 end
 
 local function buildFakeLagTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Fake Lag", "Une seule option : activer + ms.")
+    makeSectionHeader(OptionsScroll, "Fake Lag", "Simule lag.")
     makeToggleRow(OptionsScroll, "Enable Fake Lag", Config.FakeLagEnabled, function(v)
         Config.FakeLagEnabled = v
         if v then installFakeLag() else uninstallFakeLag() end
-    end, "Active le fake lag.")
-    makeSlider(OptionsScroll, "Delay (ms)", 50, 2000, Config.FakeLagMs, 50, function(v) Config.FakeLagMs = v end, "Délai en millisecondes.", "ms")
-    makeKeybindRow(OptionsScroll, "Fake Lag Key", Config.FakeLagKey, "fakelag", "Touche pour activer (Hold).")
+    end, "Active.")
+    makeSlider(OptionsScroll, "Delay (ms)", 50, 2000, Config.FakeLagMs, 50, function(v) Config.FakeLagMs = v end, "Délai.", "ms")
+    makeKeybindRow(OptionsScroll, "Fake Lag Key", Config.FakeLagKey, "fakelag", "Hold.")
 end
 
 local function buildWeaponSkinTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Weapon Skin", "Active le skin, choisis une couleur.")
+    makeSectionHeader(OptionsScroll, "Weapon Skin", "Couleur des armes.")
     makeToggleRow(OptionsScroll, "Enable Weapon Skin", Config.WeaponSkinEnabled, function(v)
         Config.WeaponSkinEnabled = v
-        if v then
-            enableWeaponSkinHooks()
-            applyWeaponSkin()
-        else
-            clearWeaponSkin()
-            disableWeaponSkinHooks()
-        end
-    end, "Applique la couleur à toutes tes armes.")
+        if v then enableWeaponSkinHooks(); applyWeaponSkin()
+        else clearWeaponSkin(); disableWeaponSkinHooks() end
+    end, "Active.")
     makeColorPicker(OptionsScroll, Config.WeaponSkinColor, function(col)
         Config.WeaponSkinColor = col
-        if Config.WeaponSkinEnabled then
-            clearWeaponSkin(); applyWeaponSkin()
-        end
-    end, "Choisis la couleur du skin.")
+        if Config.WeaponSkinEnabled then clearWeaponSkin(); applyWeaponSkin() end
+    end, "Couleur.")
 end
 
 local function buildNameSpoofTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Name Spoof", "Entre le nom, clique Enable.")
-    local _, nameBox = makeTextInput(OptionsScroll, "Spoofed Name", Config.NameSpoofDisplay, "Guest_1337", function(v)
+    makeSectionHeader(OptionsScroll, "Name Spoof", "Cache ton nom.")
+    makeTextInput(OptionsScroll, "Spoofed Name", Config.NameSpoofDisplay, "Guest_1337", function(v)
         Config.NameSpoofDisplay = v
-    end, "Le faux nom qui remplace le tien.")
+    end, "Faux nom.")
     makeButtonRow(OptionsScroll, "Enable Name Spoof", function()
-        Config.NameSpoofEnabled = true
-        clearNameSpoof(); applyNameSpoof()
-        warn("[V-Suite] Name Spoof ENABLED — " .. Config.NameSpoofDisplay)
-    end, "Active le spoof.")
+        Config.NameSpoofEnabled = true; clearNameSpoof(); applyNameSpoof()
+    end, "Active.")
     makeButtonRow(OptionsScroll, "Disable Name Spoof", function()
-        Config.NameSpoofEnabled = false
-        clearNameSpoof()
-        warn("[V-Suite] Name Spoof DISABLED")
-    end, "Désactive le spoof.")
+        Config.NameSpoofEnabled = false; clearNameSpoof()
+    end, "Désactive.")
     makeButtonRow(OptionsScroll, "Reapply", function()
         if Config.NameSpoofEnabled then clearNameSpoof(); applyNameSpoof() end
-    end, "Réapplique si le jeu reset.")
+    end, "Réapplique.")
 end
 
 local function buildVillaTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Villa TP", "Téléportation vers ta villa.")
-    makeToggleRow(OptionsScroll, "Villa TP Enabled", Config.VillaTeleportEnabled, function(v) Config.VillaTeleportEnabled = v end, "Active le TP villa.")
-    makeKeybindRow(OptionsScroll, "Villa TP Key", Config.VillaTeleportKey, "villa_tp", "Touche TP villa.")
-    makeKeybindRow(OptionsScroll, "Save Villa Key", Config.VillaSaveKey, "villa_save", "Touche save villa.")
+    makeSectionHeader(OptionsScroll, "Villa TP", "TP villa.")
+    makeToggleRow(OptionsScroll, "Villa TP Enabled", Config.VillaTeleportEnabled, function(v) Config.VillaTeleportEnabled = v end, "Active.")
+    makeKeybindRow(OptionsScroll, "Villa TP Key", Config.VillaTeleportKey, "villa_tp", "TP.")
+    makeKeybindRow(OptionsScroll, "Save Villa Key", Config.VillaSaveKey, "villa_save", "Save.")
     makeButtonRow(OptionsScroll, "Save Villa Now", function()
         local root = getLocalRoot()
-        if root then Config.VillaSavedPosition = root.Position; warn("[V-Suite] Villa saved.") end
-    end, "Sauvegarde ta position actuelle.")
-    makeButtonRow(OptionsScroll, "TP Now", function() teleportToVilla() end, "Téléporte à la villa.")
+        if root then Config.VillaSavedPosition = root.Position end
+    end, "Sauvegarde.")
+    makeButtonRow(OptionsScroll, "TP Now", function() teleportToVilla() end, "TP.")
 
-    makeSectionHeader(OptionsScroll, "Bank TP", "Téléportation vers la banque.")
-    makeToggleRow(OptionsScroll, "Bank TP Enabled", Config.BankTPEnabled, function(v) Config.BankTPEnabled=v end, "Active le TP banque.")
-    makeKeybindRow(OptionsScroll, "Bank TP Key", Config.BankTPKey, "bank_tp", "Touche TP banque.")
-    makeButtonRow(OptionsScroll, "TP to Bank", function() teleportToBank() end, "Téléporte à la banque.")
+    makeSectionHeader(OptionsScroll, "Bank TP", "TP banque.")
+    makeToggleRow(OptionsScroll, "Bank TP Enabled", Config.BankTPEnabled, function(v) Config.BankTPEnabled=v end, "Active.")
+    makeKeybindRow(OptionsScroll, "Bank TP Key", Config.BankTPKey, "bank_tp", "TP.")
+    makeButtonRow(OptionsScroll, "TP to Bank", function() teleportToBank() end, "TP.")
 
-    makeSectionHeader(OptionsScroll, "Vehicle", "Spawn de véhicule personnalisé.")
+    makeSectionHeader(OptionsScroll, "Vehicle", "Véhicule.")
     makeToggleRow(OptionsScroll, "Enable Vehicle Spawn", Config.VehicleSpawnEnabled, function(v)
         Config.VehicleSpawnEnabled = v
         if v then spawnVehicle() end
-    end, "Active le spawn de véhicule.")
-    local _, assetBox = makeTextInput(OptionsScroll, "Vehicle Asset ID", Config.VehicleAssetId, "123456789", function(v)
-        Config.VehicleAssetId = v
-    end, "ID de l'asset Roblox.")
-    makeButtonRow(OptionsScroll, "Spawn Vehicle Now", function() spawnVehicle() end, "Spawn immédiat.")
-    makeToggleRow(OptionsScroll, "Vehicle Fly", Config.VehicleFly, function(v) Config.VehicleFly=v end, "Fait voler le véhicule.")
-    makeSlider(OptionsScroll, "Fly Speed", 20, 500, Config.VehicleFlySpeed, 10, function(v) Config.VehicleFlySpeed=v end, "Vitesse de vol.")
-    makeToggleRow(OptionsScroll, "Vehicle Jump", Config.VehicleJump, function(v) Config.VehicleJump=v end, "Espace = saut.")
-    makeToggleRow(OptionsScroll, "Vehicle Shoot", Config.VehicleShoot, function(v) Config.VehicleShoot=v end, "Tir depuis un véhicule.")
+    end, "Active spawn.")
+    makeTextInput(OptionsScroll, "Vehicle Asset ID", Config.VehicleAssetId, "123456789", function(v) Config.VehicleAssetId = v end, "ID.")
+    makeButtonRow(OptionsScroll, "Spawn Vehicle Now", function() spawnVehicle() end, "Spawn.")
+    makeToggleRow(OptionsScroll, "Vehicle Fly", Config.VehicleFly, function(v) Config.VehicleFly=v end, "Vol.")
+    makeSlider(OptionsScroll, "Fly Speed", 20, 500, Config.VehicleFlySpeed, 10, function(v) Config.VehicleFlySpeed=v end, "Vitesse.")
+    makeToggleRow(OptionsScroll, "Vehicle Jump", Config.VehicleJump, function(v) Config.VehicleJump=v end, "Saut.")
+    makeToggleRow(OptionsScroll, "Vehicle Shoot", Config.VehicleShoot, function(v) Config.VehicleShoot=v end, "Tir.")
 end
 
 local function buildSettingsTab()
     clearScroll()
+    makeSectionHeader(OptionsScroll, "Stretched Resolution", "Déforme l'aspect ratio.")
+    makeToggleRow(OptionsScroll, "Enable Stretch", Config.StretchEnabled, function(v)
+        Config.StretchEnabled = v
+        stretchState.lastApply = 0; applyStretch()
+    end, "Active le stretch.")
+    makeSlider(OptionsScroll, "Stretch Ratio", 0.5, 2.0, Config.StretchRatio, 0.05, function(v)
+        Config.StretchRatio = v; stretchState.lastApply = 0
+    end, "0.5x = large, 1.0 = normal, 1.33 = 4:3 étiré, 2.0 = très étiré horizontalement.", "x",
+    function(v) return string.format("%.2fx", v) end)
+    makeDropdown(OptionsScroll, "Mode", {"Stretch","Bars"}, Config.StretchMode, function(v)
+        Config.StretchMode = v; stretchState.lastApply = 0
+    end, "Stretch = étire. Bars = barres noires.")
+    makeSlider(OptionsScroll, "Stretch FOV", 40, 140, Config.StretchFOV, 2, function(v) Config.StretchFOV = v end, "FOV cible.")
+    makeToggleRow(OptionsScroll, "Use Stretch FOV", Config.StretchUseFOV, function(v) Config.StretchUseFOV = v end, "Si OFF, garde FOV actuel.")
+    makeToggleRow(OptionsScroll, "Lock FOV", Config.StretchLockFOV, function(v) Config.StretchLockFOV = v end, "Verrouille FOV.")
+
     makeSectionHeader(OptionsScroll, "UI", "Réglages interface.")
-    makeKeybindRow(OptionsScroll, "UI Toggle Key", Config.UIToggleKey, "ui", "Touche pour ouvrir/fermer.")
-    makeToggleRow(OptionsScroll, "Tooltips", Config.TooltipsEnabled, function(v) Config.TooltipsEnabled=v end, "Active/désactive les infobulles ?.")
-    makeSlider(OptionsScroll, "Preview Spin Speed", 0, 200, Config.PreviewSpinSpeed, 5, function(v) Config.PreviewSpinSpeed=v end, "Vitesse de rotation de l'aperçu.")
+    makeKeybindRow(OptionsScroll, "UI Toggle Key", Config.UIToggleKey, "ui", "Toggle menu.")
+    makeToggleRow(OptionsScroll, "Tooltips", Config.TooltipsEnabled, function(v) Config.TooltipsEnabled=v end, "Infobulles ?.")
+    makeSlider(OptionsScroll, "Preview Spin Speed", 0, 200, Config.PreviewSpinSpeed, 5, function(v) Config.PreviewSpinSpeed=v end, "Vitesse spin.")
 end
 
 local function switchTab(name)
@@ -1254,6 +1982,8 @@ local function switchTab(name)
     elseif name == "Aimbot" then buildAimbotTab()
     elseif name == "Survival" then buildSurvivalTab()
     elseif name == "Anti" then buildAntiTab()
+    elseif name == "Freecam" then buildFreecamTab()
+    elseif name == "Shop" then buildShopTab()
     elseif name == "Fake Lag" then buildFakeLagTab()
     elseif name == "Weapon Skin" then buildWeaponSkinTab()
     elseif name == "Name Spoof" then buildNameSpoofTab()
@@ -1289,7 +2019,6 @@ local function isDowned(char)
     if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.FallingDown then return true end
     return false
 end
-
 local hookState = { active=false, origNamecall=nil }
 local function enableHook()
     if hookState.active then return end
@@ -1298,13 +2027,10 @@ local function enableHook()
         hookState.origNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
             local method = getnamecallmethod()
             local args = {...}
-            if Config.AntiKick then
-                if method == "Kick" or method == "kick" or method == "KickPlayer" then
-                    local target = self
-                    if (typeof(target) == "Instance" and target == LocalPlayer)
-                        or (typeof(args[1]) == "Instance" and args[1] == LocalPlayer) then
-                        return nil
-                    end
+            if Config.AntiKick and (method == "Kick" or method == "kick" or method == "KickPlayer") then
+                if (typeof(self) == "Instance" and self == LocalPlayer)
+                    or (typeof(args[1]) == "Instance" and args[1] == LocalPlayer) then
+                    return nil
                 end
             end
             local isFire = method == "Raycast" or method == "Fire" or method == "Hit"
@@ -1314,7 +2040,7 @@ local function enableHook()
                     for i = 1, #args do
                         if typeof(args[i]) == "RaycastParams" then
                             pcall(function()
-                                args[i].FilterDescendantsInstances = { LocalPlayer.Character }
+                                args[i].FilterDescendantsInstances = { LocalPlayer.Character, hitboxFolder }
                                 args[i].FilterType = Enum.RaycastFilterType.Blacklist
                                 args[i].IgnoreWater = true
                                 args[i].RespectCanCollide = false
@@ -1330,6 +2056,7 @@ local function enableHook()
                                 for _, inst in ipairs(args[i].FilterDescendantsInstances) do
                                     if not isVehiclePart(inst) then table.insert(nf, inst) end
                                 end
+                                table.insert(nf, hitboxFolder)
                                 args[i].FilterDescendantsInstances = nf
                             end)
                         end
@@ -1353,7 +2080,11 @@ local function enableHook()
                             if hum.SeatPart and not Config.HitPlayersInCars then continue end
                             local d = (hrp.Position - root.Position).Magnitude
                             if d > Config.SilentAimDistance then continue end
-                            if d < bd then bd = d; best = plr end
+                            local score = d
+                            if Config.PrioritizeCheaters and isCheater(plr) then
+                                score = score - Config.CheaterPriorityBonus
+                            end
+                            if score < bd then bd = score; best = plr end
                         end
                         if best then
                             target = best
@@ -1420,8 +2151,7 @@ local function runAntiLoop()
         end)
     end
     if Config.AntiArrest and hum then
-        local state = hum:GetState()
-        if state == Enum.HumanoidStateType.PlatformStanding then
+        if hum:GetState() == Enum.HumanoidStateType.PlatformStanding then
             pcall(function()
                 hum.PlatformStand = false
                 hum:ChangeState(Enum.HumanoidStateType.Running)
@@ -1429,26 +2159,38 @@ local function runAntiLoop()
         end
     end
     if Config.AntiFlycarEnabled then checkAntiFlycar() end
-    if Config.AntiGod then
-        if now - antiState.lastSpeedKick >= 2 then
-            antiState.lastSpeedKick = now
-            for _, plr in ipairs(Players:GetPlayers()) do
-                if plr == LocalPlayer then continue end
-                if Config.AntiFlycarIgnoreWhitelist and isWhitelisted(plr) then continue end
-                local c = plr.Character
-                if c then
-                    local h = c:FindFirstChildOfClass("Humanoid")
-                    if h and h.MaxHealth > 100000 then
-                        pcall(function() h.MaxHealth = 100; h.Health = 1 end)
-                    end
-                end
-            end
-        end
-    end
+    if Config.AntiAimDetectEnabled then detectAntiAim() end
+    if Config.HitboxBoxEnabled then updateHitboxBox() end
+    if Config.OmniMoveEnabled then updateOmniMove() end
+    if Config.SuperJumpEnabled or Config.SuperJumpCarEnabled then updateSuperJump() end
+    if Config.CarBoostEnabled then updateCarBoost() end
+    if Config.ShopESPEnabled then scanShopItems() end
 end
 
 -- ========== MAIN LOOP ==========
-RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function(dt)
+    if Config.FreecamEnabled and not freecamState.active then startFreecam() end
+    if not Config.FreecamEnabled and freecamState.active then stopFreecam() end
+    updateFreecam(dt)
+
+    if Config.StretchEnabled then
+        local now = os.clock()
+        if now - stretchState.lastApply > 0.1 then applyStretch() end
+        if Config.StretchUseFOV then
+            local cam = Workspace.CurrentCamera
+            if cam then
+                local targetFOV = Config.StretchLockFOV and Config.StretchFOV
+                    or (Config.StretchFOV * (1 / math.clamp(Config.StretchRatio, 0.5, 2.0)))
+                targetFOV = math.clamp(targetFOV, 20, 140)
+                if math.abs(cam.FieldOfView - targetFOV) > 0.5 then
+                    cam.FieldOfView = targetFOV
+                end
+            end
+        end
+    elseif stretchState.active then
+        applyStretch()
+    end
+
     if Config.SpeedBoostEnabled or Config.JumpBoostEnabled or Config.NoRagdoll then
         local hum = getLocalHum()
         if hum then
@@ -1475,8 +2217,7 @@ RunService.Heartbeat:Connect(function()
                 if (hrp.Position - root.Position).Magnitude <= Config.FreezeAuraRadius then
                     if not freezeState.frozen[plr] then
                         freezeState.frozen[plr] = { hrp=hrp, hum=hum,
-                            origWalk=hum.WalkSpeed, origJump=hum.JumpPower,
-                            origPlatform=hum.PlatformStand }
+                            origWalk=hum.WalkSpeed, origJump=hum.JumpPower, origPlatform=hum.PlatformStand }
                     end
                     pcall(function()
                         hrp.Anchored = true
@@ -1487,8 +2228,7 @@ RunService.Heartbeat:Connect(function()
             end
             for plr, rec in pairs(freezeState.frozen) do
                 local char = plr.Character
-                if not char then
-                    freezeState.frozen[plr] = nil
+                if not char then freezeState.frozen[plr] = nil
                 else
                     local hrp = char:FindFirstChild("HumanoidRootPart")
                     if hrp and (hrp.Position - root.Position).Magnitude > Config.FreezeAuraRadius then
@@ -1544,7 +2284,7 @@ RunService.Heartbeat:Connect(function()
         end
     end
     runAntiLoop()
-    local s = "V-Suite v5.6"
+    local s = "V-Suite v6.0"
     if Config.AimbotEnabled then s = s.." | AIM" end
     if Config.SilentAim then s = s.." | SILENT" end
     if Config.Ragebot then s = s.." | RAGE" end
@@ -1554,6 +2294,13 @@ RunService.Heartbeat:Connect(function()
     if Config.InvisibleEnabled then s = s.." | INVIS" end
     if Config.VillaTeleportEnabled then s = s.." | VILLA" end
     if Config.AntiFlycarEnabled then s = s.." | ANTIFLY:"..tostring(antiState.flycarLog) end
+    if Config.AntiAimDetectEnabled then s = s.." | AA:"..tostring(antiAimState.log) end
+    if Config.HitboxBoxEnabled then s = s.." | BOX:"..tostring(hitboxState.damageLog) end
+    if Config.PrioritizeCheaters then s = s.." | CH:"..tostring(cheaterState.log) end
+    if Config.OmniMoveEnabled then s = s.." | OMNI" end
+    if Config.FreecamEnabled then s = s.." | FC" end
+    if Config.ShopESPEnabled then s = s.." | SHOP:"..tostring(shopState.lastCount) end
+    if Config.StretchEnabled then s = s.." | STR:"..string.format("%.2fx", Config.StretchRatio) end
     if Config.Wallbang then s = s.." | WB" end
     StatusLbl.Text = s
 end)
@@ -1563,4 +2310,4 @@ task.wait(0.1)
 switchTab("Combat")
 enableHook()
 
-warn("[V-Suite v5.6] Loaded — Wallbang master toggle + Anti tab + Flycar killer active.")
+warn("[V-Suite v6.0] Loaded — Hitbox Box (carré rouge redimensionnable + damage) active.")
