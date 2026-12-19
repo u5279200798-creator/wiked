@@ -1,5 +1,6 @@
 -- ROB-RUSH // V-Suite v5.6
 -- Onglet Anti : Anti-Flycar Kill + Anti-AFK + Anti-Kick + Anti-Arrest + Anti-Knock + Anti-Slow + Anti-Ragdoll + Anti-God + Anti-Speed
+-- Wallbang Master Toggle
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -65,7 +66,7 @@ local Config = {
     NameSpoofEnabled=false, NameSpoofDisplay="Guest_1337",
     UIToggleKey=Enum.KeyCode.Insert, TooltipsEnabled=true,
 
-    -- ========== ANTI (new tab) ==========
+    -- ANTI
     AntiFlycarEnabled=false,
     AntiFlycarKillDriver=true,
     AntiFlycarDeleteCar=false,
@@ -89,6 +90,7 @@ local Config = {
 local espFolder = Instance.new("Folder"); espFolder.Name="VSuiteESP"; espFolder.Parent=Workspace
 local Win, OptionsScroll, StatusLbl
 local tabButtons, tabUnderlines = {}, {}
+local tabState = { current = "Combat" }
 local aimState = { holding=false, toggled=false }
 local godConn, noclipConn
 local freezeState = { frozen={} }
@@ -101,11 +103,8 @@ local villaState = { bindingMode=nil, lastTeleport=0 }
 local bankState = { lastTP=0 }
 local vehicleSpawnState = { lastSpawn=0 }
 local antiState = {
-    lastAFK = 0,
-    lastScan = 0,
-    killed = {},
-    flycarLog = 0,
-    lastSpeedKick = 0,
+    lastAFK = 0, lastScan = 0, killed = {},
+    flycarLog = 0, lastSpeedKick = 0,
 }
 
 -- ========== TOOLTIP ==========
@@ -158,7 +157,7 @@ local function attachTT(row, desc)
     q.MouseLeave:Connect(hideTT)
 end
 
--- ========== WHITELIST / ROLE ==========
+-- ========== WHITELIST ==========
 local function isWhitelisted(plr)
     if not plr then return false end
     if plr == LocalPlayer then return true end
@@ -171,24 +170,20 @@ local function isEnemy(plr)
     return true
 end
 
--- ========== ANTI-FLYCAR DETECTION (NEW) ==========
+-- ========== ANTI-FLYCAR ==========
 local FLYCAR_MARKERS = {
     "BodyVelocity","BodyGyro","BodyPosition","BodyForce","BodyThrust","BodyAngularVelocity",
     "VectorForce","LineForce","Torque","AlignPosition","AlignOrientation",
     "AngularVelocity","LinearVelocity","RocketPropulsion",
 }
-
 local function vehicleHasFlyMarker(vehicle)
     if not vehicle then return false, nil end
     for _, m in ipairs(FLYCAR_MARKERS) do
         local found = vehicle:FindFirstChildWhichIsA(m, true)
         if found then
-            -- ignore les markers "sains" des jeux : BodyVelocity avec MaxForce énorme > 1e4 = cheat
             if found:IsA("BodyVelocity") or found:IsA("BodyGyro") then
                 local mf = found.MaxForce
-                if mf and (mf.X > 1e4 or mf.Y > 1e4 or mf.Z > 1e4) then
-                    return true, found
-                end
+                if mf and (mf.X > 1e4 or mf.Y > 1e4 or mf.Z > 1e4) then return true, found end
             else
                 return true, found
             end
@@ -196,13 +191,11 @@ local function vehicleHasFlyMarker(vehicle)
     end
     return false, nil
 end
-
 local function vehicleHasVSuiteMarker(vehicle)
     if not vehicle then return false end
     if vehicle:FindFirstChild("VSuiteBV", true) then return true end
     return false
 end
-
 local function vehicleIsFlying(vehicle)
     if not vehicle then return false end
     local root = vehicle:FindFirstChild("HumanoidRootPart", true) or vehicle.PrimaryPart
@@ -215,12 +208,10 @@ local function vehicleIsFlying(vehicle)
     local v = root.AssemblyLinearVelocity
     local absY = math.abs(v.Y)
     local absXZ = math.sqrt(v.X*v.X + v.Z*v.Z)
-    -- vol = Y élevé + XZ élevé simultanément, ou Y très haut
     if absY > 30 and absXZ > 20 then return true end
     if absY > 80 then return true end
     return false
 end
-
 local function getVehicleOfPlayer(plr)
     if not plr then return nil, nil end
     local char = plr.Character
@@ -229,14 +220,12 @@ local function getVehicleOfPlayer(plr)
     if not hum or not hum.SeatPart then return nil, nil end
     local vehicle = hum.SeatPart.Parent
     if not vehicle then return nil, nil end
-    -- remonte au Model si c'est un dossier
     if not vehicle:IsA("Model") then
         local p = vehicle.Parent
         if p and p:IsA("Model") then vehicle = p end
     end
     return vehicle, hum
 end
-
 local function killCharacter(plr, hum)
     if not plr or not hum then return end
     pcall(function()
@@ -244,14 +233,12 @@ local function killCharacter(plr, hum)
         if hum.TakeDamage then hum:TakeDamage(99999) end
     end)
 end
-
 local function notifyFlycar(plr, vehicle, reason)
     if not Config.AntiFlycarNotify then return end
     local nm = plr and plr.Name or "?"
     local vn = vehicle and vehicle.Name or "?"
     warn(string.format("[V-Suite ANTI] Flycar detected: %s in %s (%s) — killed.", nm, vn, reason or "cheat"))
 end
-
 local function checkAntiFlycar()
     if not Config.AntiFlycarEnabled then return end
     local root = getLocalRoot()
@@ -259,7 +246,6 @@ local function checkAntiFlycar()
     local now = os.clock()
     if now - antiState.lastScan < 0.4 then return end
     antiState.lastScan = now
-
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr == LocalPlayer then continue end
         if Config.AntiFlycarIgnoreWhitelist and isWhitelisted(plr) then continue end
@@ -269,11 +255,10 @@ local function checkAntiFlycar()
             local vr = vehicle:FindFirstChild("HumanoidRootPart", true) or vehicle.PrimaryPart
             if vr then dist = (vr.Position - root.Position).Magnitude end
             if dist <= Config.AntiFlycarRange then
-                local hasMarker, markerInst = vehicleHasFlyMarker(vehicle)
+                local hasMarker = vehicleHasFlyMarker(vehicle)
                 local isVSuite = vehicleHasVSuiteMarker(vehicle)
                 local isFlying = vehicleIsFlying(vehicle)
                 local detected = hasMarker or isVSuite or isFlying
-
                 if detected then
                     local reason = isVSuite and "vsuite" or (isFlying and "flying" or "marker")
                     local key = plr.UserId
@@ -282,15 +267,10 @@ local function checkAntiFlycar()
                         antiState.killed[key] = now
                         antiState.flycarLog = antiState.flycarLog + 1
                         notifyFlycar(plr, vehicle, reason)
-                        if Config.AntiFlycarKillDriver then
-                            killCharacter(plr, hum)
-                        end
+                        if Config.AntiFlycarKillDriver then killCharacter(plr, hum) end
                         if Config.AntiFlycarDeleteCar then
-                            pcall(function()
-                                vehicle:Destroy()
-                            end)
+                            pcall(function() vehicle:Destroy() end)
                         end
-                        -- tue aussi tous les autres passagers
                         for _, seat in ipairs(vehicle:GetDescendants()) do
                             if seat:IsA("VehicleSeat") or seat:IsA("Seat") then
                                 local occupant = seat.Occupant
@@ -629,9 +609,7 @@ end
 UIS.InputBegan:Connect(function(input, processed)
     if processed then return end
     if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
-
     if input.KeyCode == Config.UIToggleKey and Win then Win.Visible = not Win.Visible; return end
-
     if villaState.bindingMode then
         if villaState.bindingMode == "villa_tp" then Config.VillaTeleportKey = input.KeyCode
         elseif villaState.bindingMode == "villa_save" then Config.VillaSaveKey = input.KeyCode
@@ -643,7 +621,6 @@ UIS.InputBegan:Connect(function(input, processed)
         villaState.bindingMode = nil
         return
     end
-
     if input.KeyCode == Config.VillaTeleportKey and Config.VillaTeleportEnabled then
         teleportToVilla()
     elseif input.KeyCode == Config.VillaSaveKey then
@@ -751,14 +728,13 @@ StatusLbl.Position=UDim2.new(0.5,0,1,-6)
 StatusLbl.Parent=Win
 corner(StatusLbl,6); stroke(StatusLbl,P.border,1)
 
--- ========== TOGGLE WIDGET (gear + pill) ==========
+-- ========== TOGGLE ==========
 local function makeToggle(parent, initial, onChanged)
     local holder = Instance.new("Frame")
     holder.Size = UDim2.fromOffset(64, 24)
     holder.BackgroundTransparency = 1
     holder.Parent = parent
     holder.AnchorPoint = Vector2.new(0, 0.5)
-
     local gear = Instance.new("TextLabel")
     gear.Text = "⚙"
     gear.TextColor3 = initial and Color3.fromRGB(180,180,195) or P.dim
@@ -770,7 +746,6 @@ local function makeToggle(parent, initial, onChanged)
     gear.TextXAlignment = Enum.TextXAlignment.Center
     gear.TextYAlignment = Enum.TextYAlignment.Center
     gear.Parent = holder
-
     local pill = Instance.new("Frame")
     pill.Size = UDim2.fromOffset(38, 20)
     pill.Position = UDim2.fromOffset(26, 2)
@@ -778,7 +753,6 @@ local function makeToggle(parent, initial, onChanged)
     pill.BorderSizePixel = 0
     pill.Parent = holder
     corner(pill, 10)
-
     local knob = Instance.new("Frame")
     knob.Size = UDim2.fromOffset(16, 16)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -787,14 +761,12 @@ local function makeToggle(parent, initial, onChanged)
     knob.Position = initial and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
     knob.Parent = pill
     corner(knob, 8)
-
     local state = initial
     local btn = Instance.new("TextButton")
     btn.BackgroundTransparency = 1
     btn.Size = UDim2.fromScale(1, 1)
     btn.Text = ""
     btn.Parent = pill
-
     btn.MouseButton1Click:Connect(function()
         state = not state
         pill.BackgroundColor3 = state and P.accent or P.off
@@ -802,7 +774,6 @@ local function makeToggle(parent, initial, onChanged)
         knob:TweenPosition(state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0), "Out", "Quad", 0.12, true)
         if onChanged then onChanged(state) end
     end)
-
     return holder
 end
 
@@ -1023,8 +994,19 @@ end
 
 local function buildCombatTab()
     clearScroll()
-    makeSectionHeader(OptionsScroll, "Wallbang V2", "Tire à travers murs, voitures et corps au sol.")
-    makeToggleRow(OptionsScroll, "Wallbang", Config.Wallbang, function(v) Config.Wallbang=v end, "Mode wallbang de base.")
+    makeSectionHeader(OptionsScroll, "Wallbang", "Un seul toggle pour tout activer : murs, voitures, joueurs à terre, joueurs en véhicule.")
+    makeToggleRow(OptionsScroll, "Wallbang", Config.Wallbang, function(v)
+        Config.Wallbang = v
+        Config.WallbangAllWalls = v
+        Config.WallbangAllCars = v
+        Config.WallbangDowned = v
+        Config.HitPlayersInCars = v
+        task.defer(function()
+            if tabState.current == "Combat" then buildCombatTab() end
+        end)
+    end, "Master toggle — active tout le wallbang d'un coup.")
+
+    makeSectionHeader(OptionsScroll, "Wallbang Overrides", "Contrôle fin — si tu désactives un truc ici, ça reste désactivé même avec Wallbang ON.")
     makeToggleRow(OptionsScroll, "All Walls", Config.WallbangAllWalls, function(v) Config.WallbangAllWalls=v end, "Neutralise tous les murs.")
     makeToggleRow(OptionsScroll, "All Cars", Config.WallbangAllCars, function(v) Config.WallbangAllCars=v end, "Les balles traversent les véhicules.")
     makeToggleRow(OptionsScroll, "Downed Targets", Config.WallbangDowned, function(v) Config.WallbangDowned=v end, "Cible les joueurs à terre.")
@@ -1116,7 +1098,6 @@ local function buildSurvivalTab()
     makeSlider(OptionsScroll, "Freeze Radius", 5, 100, Config.FreezeAuraRadius, 5, function(v) Config.FreezeAuraRadius=v end, "Rayon de l'aura.")
 end
 
--- ========== ANTI TAB (NEW) ==========
 local function buildAntiTab()
     clearScroll()
     makeSectionHeader(OptionsScroll, "Anti-Flycar Kill", "Tue quiconque conduit un véhicule modifié pour voler.")
@@ -1262,6 +1243,7 @@ local function buildSettingsTab()
 end
 
 local function switchTab(name)
+    tabState.current = name
     for n, btn in pairs(tabButtons) do
         btn.TextColor3 = (n == name) and P.text or P.dim
     end
@@ -1316,10 +1298,8 @@ local function enableHook()
         hookState.origNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
             local method = getnamecallmethod()
             local args = {...}
-
-            -- Anti-Kick (bloque Kick/KickPlayer appelés sur LocalPlayer)
             if Config.AntiKick then
-                if (method == "Kick" or method == "kick" or method == "KickPlayer") then
+                if method == "Kick" or method == "kick" or method == "KickPlayer" then
                     local target = self
                     if (typeof(target) == "Instance" and target == LocalPlayer)
                         or (typeof(args[1]) == "Instance" and args[1] == LocalPlayer) then
@@ -1327,7 +1307,6 @@ local function enableHook()
                     end
                 end
             end
-
             local isFire = method == "Raycast" or method == "Fire" or method == "Hit"
                 or method == "Shoot" or method == "FireWeapon" or method == "FireServer" or method == "Attack"
             if isFire then
@@ -1411,8 +1390,6 @@ local function runAntiLoop()
     local now = os.clock()
     local root = getLocalRoot()
     local hum = getLocalHum()
-
-    -- Anti-AFK
     if Config.AntiAFK and now - antiState.lastAFK >= 25 then
         antiState.lastAFK = now
         pcall(function()
@@ -1420,16 +1397,12 @@ local function runAntiLoop()
             VirtualUser:ClickButton2(Vector2.new(0, 0))
         end)
     end
-
-    -- Anti-Slow (force min WalkSpeed si > 0 anormalement bas)
     if Config.AntiSlow and hum then
         local targetSpeed = Config.SpeedBoostEnabled and Config.WalkSpeed or 16
         if hum.WalkSpeed > 0 and hum.WalkSpeed < targetSpeed then
             pcall(function() hum.WalkSpeed = targetSpeed end)
         end
     end
-
-    -- Anti-Knock (clamp velocity)
     if Config.AntiKnock and root then
         local v = root.AssemblyLinearVelocity
         local mag = math.sqrt(v.X*v.X + v.Z*v.Z)
@@ -1439,8 +1412,6 @@ local function runAntiLoop()
             end)
         end
     end
-
-    -- Anti-Ragdoll
     if Config.AntiRagdoll and hum then
         pcall(function()
             hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
@@ -1448,8 +1419,6 @@ local function runAntiLoop()
             if hum.PlatformStand then hum.PlatformStand = false end
         end)
     end
-
-    -- Anti-Arrest : force Running si le hum est en état bizarre
     if Config.AntiArrest and hum then
         local state = hum:GetState()
         if state == Enum.HumanoidStateType.PlatformStanding then
@@ -1459,13 +1428,7 @@ local function runAntiLoop()
             end)
         end
     end
-
-    -- Anti-Flycar
-    if Config.AntiFlycarEnabled then
-        checkAntiFlycar()
-    end
-
-    -- Anti-God : si un joueur a > 1e6 HP, on log
+    if Config.AntiFlycarEnabled then checkAntiFlycar() end
     if Config.AntiGod then
         if now - antiState.lastSpeedKick >= 2 then
             antiState.lastSpeedKick = now
@@ -1477,40 +1440,6 @@ local function runAntiLoop()
                     local h = c:FindFirstChildOfClass("Humanoid")
                     if h and h.MaxHealth > 100000 then
                         pcall(function() h.MaxHealth = 100; h.Health = 1 end)
-                    end
-                end
-            end
-        end
-    end
-
-    -- Anti-Speed & Anti-FlyChar : log seulement (pas de kill par défaut)
-    if Config.AntiSpeed and root then
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr == LocalPlayer then continue end
-            if isWhitelisted(plr) and not Config.AntiFlycarIgnoreWhitelist then continue end
-            local c = plr.Character
-            if c then
-                local hrp = c:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local v = hrp.AssemblyLinearVelocity
-                    local spd = math.sqrt(v.X*v.X + v.Y*v.Y + v.Z*v.Z)
-                    if spd > Config.AntiSpeedMax then
-                        -- log seulement, pas de kill
-                    end
-                end
-            end
-        end
-    end
-    if Config.AntiFlyChar and root then
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if plr == LocalPlayer then continue end
-            local c = plr.Character
-            if c then
-                local hrp = c:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    local vy = hrp.AssemblyLinearVelocity.Y
-                    if vy > Config.AntiFlyCharY then
-                        -- log seulement
                     end
                 end
             end
@@ -1533,7 +1462,6 @@ RunService.Heartbeat:Connect(function()
             end
         end
     end
-
     if Config.FreezeAuraEnabled then
         local root = getLocalRoot()
         if root then
@@ -1578,7 +1506,6 @@ RunService.Heartbeat:Connect(function()
             end
         end
     end
-
     if Config.VehicleFly then
         local hum = getLocalHum()
         if hum and hum.SeatPart then
@@ -1609,7 +1536,6 @@ RunService.Heartbeat:Connect(function()
             end
         end
     end
-
     if Config.WeaponSkinEnabled then
         local now = os.clock()
         if now - weaponSkinState.lastApply > 0.5 then
@@ -1617,9 +1543,7 @@ RunService.Heartbeat:Connect(function()
             applyWeaponSkin()
         end
     end
-
     runAntiLoop()
-
     local s = "V-Suite v5.6"
     if Config.AimbotEnabled then s = s.." | AIM" end
     if Config.SilentAim then s = s.." | SILENT" end
@@ -1630,6 +1554,7 @@ RunService.Heartbeat:Connect(function()
     if Config.InvisibleEnabled then s = s.." | INVIS" end
     if Config.VillaTeleportEnabled then s = s.." | VILLA" end
     if Config.AntiFlycarEnabled then s = s.." | ANTIFLY:"..tostring(antiState.flycarLog) end
+    if Config.Wallbang then s = s.." | WB" end
     StatusLbl.Text = s
 end)
 
@@ -1638,4 +1563,4 @@ task.wait(0.1)
 switchTab("Combat")
 enableHook()
 
-warn("[V-Suite v5.6] Loaded — Anti tab + Flycar killer active.")
+warn("[V-Suite v5.6] Loaded — Wallbang master toggle + Anti tab + Flycar killer active.")
