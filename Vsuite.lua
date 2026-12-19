@@ -1,4 +1,4 @@
--- V-Suite UI Clone v2 // Rob-Rush Panel (fixed)
+-- V-Suite UI Clone v2 // Rob-Rush Panel (icons fixed)
 -- Layout pixel-fixe, icônes géométriques, aucune dépendance externe
 
 local Players = game:GetService("Players")
@@ -31,8 +31,8 @@ local function mk(class, props, parent)
 end
 local function corner(o,r) local c=Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r or 8); c.Parent=o; return c end
 local function stroke(o,c,t) local s=Instance.new("UIStroke"); s.Color=c or P.border; s.Thickness=t or 1; s.ApplyStrokeMode=Enum.ApplyStrokeMode.Border; s.Parent=o; return s end
+local function rot(o,deg) local r = o:FindFirstChildOfClass("UIRotation") or Instance.new("UIRotation"); r.Rotation = deg; r.Parent = o end
 
--- purge ancien
 local old = PG:FindFirstChild("VSuiteUI"); if old then old:Destroy() end
 
 local gui = mk("ScreenGui", {
@@ -48,7 +48,6 @@ local root = mk("Frame", {
 }, gui)
 corner(root,10); stroke(root,P.border,1)
 
--- ===== SIDEBAR =====
 local sidebar = mk("Frame", {
     Size=UDim2.fromOffset(56,660), BackgroundColor3=P.bg,
     BorderSizePixel=0, ZIndex=2,
@@ -59,53 +58,150 @@ mk("Frame", {
     BackgroundColor3=P.border, BorderSizePixel=0, ZIndex=3,
 }, root)
 
+-- Icônes géométriques ------------------------------------------------------
+-- Chaque icône: composée de Frames (ring/dot/barre) centrées dans un container 36x36.
+-- fg = couleur du dessin, bg = couleur du bouton (pour "creuser" les traits).
+local function paintIcon(container, fg, bg, kind)
+    local function bar(sx, sy, px, py, col, cr)
+        local f = mk("Frame", {
+            Size = UDim2.fromOffset(sx, sy),
+            Position = UDim2.fromOffset(px, py),
+            BackgroundColor3 = col or fg,
+            BorderSizePixel = 0,
+            ZIndex = 6,
+        }, container)
+        if cr then corner(f, cr) end
+        return f
+    end
+    local function ring(size, thick, col)
+        local r = mk("Frame", {
+            Size = UDim2.fromOffset(size, size),
+            Position = UDim2.fromOffset((36-size)/2, (36-size)/2),
+            BackgroundColor3 = bg,
+            BorderSizePixel = 0,
+            ZIndex = 5,
+        }, container)
+        corner(r, size/2)
+        stroke(r, col or fg, thick)
+        return r
+    end
+    local function dot(size, col)
+        local d = mk("Frame", {
+            Size = UDim2.fromOffset(size, size),
+            Position = UDim2.fromOffset((36-size)/2, (36-size)/2),
+            BackgroundColor3 = col or fg,
+            BorderSizePixel = 0,
+            ZIndex = 7,
+        }, container)
+        corner(d, size/2)
+        return d
+    end
+    local function slash(col)
+        local s = bar(28, 2, 4, 17, col or fg, 1)
+        rot(s, -45)
+        return s
+    end
+
+    if kind == "grid" then
+        -- 4 carrés (grille)
+        for ix=0,1 do for iy=0,1 do
+            bar(6,6, 9+ix*10, 9+iy*10, fg, 1)
+        end end
+    elseif kind == "targetslash" then
+        -- croix + slash diagonal (style Rob-Rush "aimbot off")
+        ring(18, 2, fg)
+        dot(4, fg)
+        bar(16, 2, 10, 17, fg, 1)
+        bar(2, 16, 17, 10, fg, 1)
+        local sl = bar(28, 2, 4, 17, bg, 1)
+        stroke(sl, fg, 1)
+        rot(sl, -45)
+    elseif kind == "crosshair" then
+        -- 4 traits + anneau + point
+        ring(20, 2, fg)
+        dot(4, fg)
+        bar(8, 2, 14, 6, fg, 1)
+        bar(8, 2, 14, 28, fg, 1)
+        bar(2, 8, 6, 14, fg, 1)
+        bar(2, 8, 28, 14, fg, 1)
+    elseif kind == "inf" then
+        -- ∞ : deux anneaux côte à côte
+        local a = mk("Frame", {Size=UDim2.fromOffset(14,14), Position=UDim2.fromOffset(6,11), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
+        corner(a,7); stroke(a, fg, 2)
+        local b = mk("Frame", {Size=UDim2.fromOffset(14,14), Position=UDim2.fromOffset(16,11), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
+        corner(b,7); stroke(b, fg, 2)
+    elseif kind == "person" then
+        -- tête + épaules (rempli)
+        local h = mk("Frame", {Size=UDim2.fromOffset(10,10), Position=UDim2.fromOffset(13,8), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=6}, container)
+        corner(h,5)
+        local b = mk("Frame", {Size=UDim2.fromOffset(20,11), Position=UDim2.fromOffset(8,20), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=6}, container)
+        corner(b,6)
+    elseif kind == "globe" then
+        -- globe : anneau + méridien + équateur
+        ring(20, 2, fg)
+        bar(20, 2, 8, 17, fg, 1)
+        local m = bar(10, 20, 13, 8, fg, 0)
+        -- méridien: deux arcs verticaux minces
+        local v1 = mk("Frame", {Size=UDim2.fromOffset(8,20), Position=UDim2.fromOffset(14,8), BackgroundColor3=bg, BorderSizePixel=0, ZIndex=5}, container)
+        corner(v1, 4); stroke(v1, fg, 2)
+    elseif kind == "sliders" then
+        -- 3 lignes avec un curseur chacune
+        bar(20, 2, 8, 10, fg, 1)
+        bar(20, 2, 8, 17, fg, 1)
+        bar(20, 2, 8, 24, fg, 1)
+        bar(4,4, 12, 9, fg, 2)
+        bar(4,4, 22, 16, fg, 2)
+        bar(4,4, 16, 23, fg, 2)
+    elseif kind == "targetuser" then
+        -- anneau + silhouette (style "Local")
+        ring(20, 2, fg)
+        local h = mk("Frame", {Size=UDim2.fromOffset(6,6), Position=UDim2.fromOffset(15,11), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=7}, container)
+        corner(h,3)
+        local b = mk("Frame", {Size=UDim2.fromOffset(12,7), Position=UDim2.fromOffset(12,19), BackgroundColor3=fg, BorderSizePixel=0, ZIndex=7}, container)
+        corner(b,4)
+    elseif kind == "sparkles" then
+        -- étoile 4 branches + petite étincelle
+        bar(10, 2, 13, 12, fg, 1)
+        bar(2, 10, 17, 13, fg, 1)
+        bar(6, 2, 15, 12, fg, 1)
+        bar(2, 6, 17, 15, fg, 1)
+        dot(3, fg)
+        bar(4, 2, 22, 22, fg, 1)
+        bar(2, 4, 23, 21, fg, 1)
+    elseif kind == "gear" then
+        -- engrenage : anneau + 6 dents + moyeu
+        ring(16, 2, fg)
+        dot(4, fg)
+        for i=0,5 do
+            local ang = math.rad(i*60)
+            local tooth = mk("Frame", {
+                Size = UDim2.fromOffset(4, 5),
+                Position = UDim2.fromOffset(16 + math.cos(ang)*10 - 2, 16 + math.sin(ang)*10 - 2.5),
+                BackgroundColor3 = fg,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+            }, container)
+            corner(tooth, 1)
+            rot(tooth, math.deg(ang) + 90)
+        end
+    end
+end
+
 local function iconButton(y, kind, active)
     local btn = mk("Frame", {
         Size=UDim2.fromOffset(36,36), Position=UDim2.fromOffset(10,y),
-        BackgroundColor3 = active and P.accent or Color3.fromRGB(29,29,35),
+        BackgroundColor3 = active and P.accent or P.card,
         BorderSizePixel=0, ZIndex=4,
     }, sidebar)
     corner(btn,9)
-    if active then stroke(btn,P.accent2,1) end
-    local function child(props) return mk("Frame", props, btn) end
-    if kind=="grid" then
-        for ix=0,1 do for iy=0,1 do
-            child({Size=UDim2.fromOffset(6,6), Position=UDim2.fromOffset(9+ix*9,9+iy*9), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5})
-        end end
-    elseif kind=="target" then
-        local ring = child({Size=UDim2.fromOffset(16,16), Position=UDim2.fromOffset(10,10), BackgroundTransparency=1, ZIndex=5})
-        corner(ring,8); stroke(ring, active and Color3.new(1,1,1) or P.dim, 2)
-        local dot = child({Size=UDim2.fromOffset(4,4), Position=UDim2.fromOffset(16,16), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5}); corner(dot,2)
-    elseif kind=="inf" then
-        local a = child({Size=UDim2.fromOffset(10,10), Position=UDim2.fromOffset(7,13), BackgroundTransparency=1, ZIndex=5}); corner(a,5); stroke(a, active and Color3.new(1,1,1) or P.dim,2)
-        local b = child({Size=UDim2.fromOffset(10,10), Position=UDim2.fromOffset(19,13), BackgroundTransparency=1, ZIndex=5}); corner(b,5); stroke(b, active and Color3.new(1,1,1) or P.dim,2)
-    elseif kind=="person" then
-        local h = child({Size=UDim2.fromOffset(10,10), Position=UDim2.fromOffset(13,8), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5}); corner(h,5)
-        local body = child({Size=UDim2.fromOffset(18,10), Position=UDim2.fromOffset(9,19), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5}); corner(body,5)
-    elseif kind=="radar" then
-        local c = child({Size=UDim2.fromOffset(18,18), Position=UDim2.fromOffset(9,9), BackgroundTransparency=1, ZIndex=5}); corner(c,9); stroke(c, active and Color3.new(1,1,1) or P.dim,2)
-        child({Size=UDim2.fromOffset(2,8), Position=UDim2.fromOffset(17,10), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5})
-    elseif kind=="plus" then
-        child({Size=UDim2.fromOffset(16,3), Position=UDim2.fromOffset(10,16), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5})
-        child({Size=UDim2.fromOffset(3,16), Position=UDim2.fromOffset(16,10), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5})
-    elseif kind=="star" then
-        local s = child({Size=UDim2.fromOffset(18,18), Position=UDim2.fromOffset(9,9), BackgroundTransparency=1, ZIndex=5})
-        mk("TextLabel",{Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="✦", TextColor3=active and Color3.new(1,1,1) or P.dim, TextSize=14, Font=Enum.Font.GothamBold, ZIndex=6}, s)
-    elseif kind=="star2" then
-        local s = child({Size=UDim2.fromOffset(18,18), Position=UDim2.fromOffset(9,9), BackgroundTransparency=1, ZIndex=5})
-        mk("TextLabel",{Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="✧", TextColor3=active and Color3.new(1,1,1) or P.dim, TextSize=14, Font=Enum.Font.GothamBold, ZIndex=6}, s)
-    elseif kind=="gear" then
-        local ring = child({Size=UDim2.fromOffset(14,14), Position=UDim2.fromOffset(11,11), BackgroundTransparency=1, ZIndex=5}); corner(ring,7); stroke(ring, active and Color3.new(1,1,1) or P.dim,2)
-        local dot = child({Size=UDim2.fromOffset(4,4), Position=UDim2.fromOffset(16,16), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5}); corner(dot,2)
-        for a=0,3 do
-            local ang = math.rad(a*90)
-            child({Size=UDim2.fromOffset(3,5), Position=UDim2.fromOffset(16.5 + math.cos(ang)*8 - 1.5, 16.5 + math.sin(ang)*8 - 2.5), BackgroundColor3=active and Color3.new(1,1,1) or P.dim, BorderSizePixel=0, ZIndex=5})
-        end
-    end
+    if active then stroke(btn, P.accent2, 1) end
+    local fg = active and Color3.new(1,1,1) or P.dim
+    local bg = btn.BackgroundColor3
+    paintIcon(btn, fg, bg, kind)
     return btn
 end
 
-local iconKinds = {"grid","target","inf","person","radar","plus","star","star2","gear"}
+local iconKinds = {"grid","targetslash","crosshair","inf","person","globe","sliders","targetuser","sparkles","gear"}
 for i,k in ipairs(iconKinds) do
     iconButton(14 + (i-1)*46, k, k=="person")
 end
@@ -163,7 +259,6 @@ local content = mk("Frame", {
     BackgroundTransparency=1, ZIndex=2,
 }, root)
 
--- helper card
 local function card(x,y,w,h,parent)
     local c = mk("Frame", {
         Size=UDim2.fromOffset(w,h), Position=UDim2.fromOffset(x,y),
@@ -173,7 +268,6 @@ local function card(x,y,w,h,parent)
     return c
 end
 
--- toggle row (label + optional info/gear + pill)
 local function toggleRow(parent, y, label, state, hasInfo, onChanged)
     local row = mk("Frame", {
         Size=UDim2.new(1,-28,0,30), Position=UDim2.fromOffset(14,y),
@@ -211,7 +305,6 @@ local function toggleRow(parent, y, label, state, hasInfo, onChanged)
     return row, hit
 end
 
--- ===== LEFT COLUMN =====
 local leftX = 14
 local preview = card(leftX, 0, 356, 336)
 
@@ -265,8 +358,7 @@ mk("TextLabel", {
     TextSize=10, Font=Enum.Font.GothamBold, ZIndex=8,
 }, vpFrame)
 
--- bars gauche (health/armor style)
-mk("Frame", {Size=UDim2.fromOffset(2,70), Position=UDim2.fromOffset(26,104), BackgroundColor3=P.gold, BorderSizePixel=0, ZIndex=7}, vpFrame)
+mk("Frame", {Size=UDim2.fromOffset(2,70), Position=UDim2.fromOffset(26,104), BackgroundColor3=Color3.fromRGB(230,200,120), BorderSizePixel=0, ZIndex=7}, vpFrame)
 mk("Frame", {Size=UDim2.fromOffset(2,70), Position=UDim2.fromOffset(30,104), BackgroundColor3=P.accent, BorderSizePixel=0, ZIndex=7}, vpFrame)
 mk("Frame", {Size=UDim2.fromOffset(2,70), Position=UDim2.fromOffset(34,104), BackgroundColor3=P.green, BorderSizePixel=0, ZIndex=7}, vpFrame)
 
@@ -281,7 +373,6 @@ mk("TextLabel", {
     TextSize=10, Font=Enum.Font.GothamMedium, ZIndex=8,
 }, vpFrame)
 
--- Auto Spin
 toggleRow(preview, 244, "Auto Spin", true, false)
 mk("TextLabel", {
     Size=UDim2.fromOffset(100,14), Position=UDim2.fromOffset(14,282),
@@ -311,7 +402,6 @@ local knob = mk("Frame", {
 }, track); corner(knob,6)
 local trackHit = mk("TextButton", {Size=UDim2.fromScale(1,1), BackgroundTransparency=1, Text="", ZIndex=8}, track)
 
--- Brand Banner
 local banner = card(leftX, 350, 356, 78)
 mk("TextLabel", {
     Size=UDim2.new(1,-28,0,18), Position=UDim2.fromOffset(14,10),
@@ -331,7 +421,6 @@ local bp = mk("Frame", {Size=UDim2.fromOffset(34,18), Position=UDim2.new(1,-42,0
 corner(bp,9)
 mk("Frame", {Size=UDim2.fromOffset(14,14), Position=UDim2.new(1,-16,0.5,-7), BackgroundColor3=Color3.new(1,1,1), BorderSizePixel=0, ZIndex=6}, bp)
 
--- ===== RIGHT COLUMN =====
 local rx = 382
 local esp = card(rx, 0, 464, 404)
 
@@ -370,7 +459,6 @@ mk("TextLabel", {
 toggleRow(app, 40, "Character", true, false)
 toggleRow(app, 76, "Held Item", false, false)
 
--- ===== PILL BAS = =====
 local pill = mk("Frame", {
     Size=UDim2.fromOffset(150,26), Position=UDim2.new(0.5,-75,1,-34),
     BackgroundColor3=P.panel, BorderSizePixel=0, ZIndex=10,
@@ -382,7 +470,6 @@ mk("TextLabel", {
     TextSize=11, Font=Enum.Font.GothamMedium, ZIndex=11,
 }, pill)
 
--- ===== INTERACTIONS =====
 local spinEnabled = true
 local spinSpeed = 45
 local ang = 0
