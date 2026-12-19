@@ -1,5 +1,5 @@
--- ROB-RUSH // V-Suite v6.0
--- Hitbox Box (carré rouge redimensionnable + damage quand on est dedans)
+-- ROB-RUSH // V-Suite v6.1
+-- Hitbox Box simplifié : Enable + Size uniquement
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -82,17 +82,9 @@ local Config = {
     AntiAimDetectNotify=true, AntiAimDetectKill=false,
     AntiAimDetectIgnoreWhitelist=false,
 
-    -- ========== HITBOX BOX (REPLACES HITBOX EXPAND) ==========
-    HitboxBoxEnabled = false,      -- master toggle
-    HitboxBoxSize = 10,            -- taille du carré (studs, 5-30)
-    HitboxBoxDamage = 10,          -- dégâts par tick
-    HitboxBoxInterval = 0.1,       -- intervalle entre chaque tick (s)
-    HitboxBoxRange = 500,          -- distance de détection (studs)
-    HitboxBoxVisual = true,        -- afficher le carré rouge
-    HitboxBoxTransparency = 0.6,   -- transparence du carré (0 = opaque, 1 = invisible)
-    HitboxBoxIgnoreWhitelist = true,
-    HitboxBoxOnlyInside = true,    -- si true, damage seulement quand tu es dans le carré
-    HitboxBoxFollowPlayer = true,  -- le carré suit la cible
+    -- HITBOX BOX (SIMPLIFIÉ)
+    HitboxBoxEnabled = false,
+    HitboxBoxSize = 10,
 
     -- CHEATER PRIORITY
     PrioritizeCheaters=false, CheaterPriorityBonus=200,
@@ -125,6 +117,15 @@ local Config = {
     StretchFOV=100, StretchUseFOV=true, StretchLockFOV=true,
 }
 
+-- Valeurs en dur pour Hitbox Box
+local HITBOX_DAMAGE = 10
+local HITBOX_INTERVAL = 0.1
+local HITBOX_RANGE = 500
+local HITBOX_TRANSPARENCY = 0.6
+local HITBOX_ONLY_INSIDE = true
+local HITBOX_FOLLOW = true
+local HITBOX_IGNORE_WHITELIST = true
+
 -- ========== STATE ==========
 local espFolder = Instance.new("Folder"); espFolder.Name="VSuiteESP"; espFolder.Parent=Workspace
 local hitboxFolder = Instance.new("Folder"); hitboxFolder.Name="VSuiteHitbox"; hitboxFolder.Parent=Workspace
@@ -151,12 +152,7 @@ local freecamState = { active=false, cf=nil, lastKill=0 }
 local carBoostState = { lastBoost = 0 }
 local shopState = { items = {}, lastScan = 0, espRefs = {}, lastCount = 0 }
 local stretchState = { active=false, origFOV=nil, gui=nil, leftBar=nil, rightBar=nil, lastApply=0 }
-local hitboxState = {
-    boxes = {},              -- [plr] = { part, lastDamage, active }
-    damageLog = 0,
-    lastCleanup = 0,
-    hitMarker = 0,
-}
+local hitboxState = { boxes = {}, damageLog = 0, lastCleanup = 0 }
 
 -- ========== TOOLTIP ==========
 local ttGui, ttFrame, ttLabel
@@ -234,7 +230,7 @@ local function markCheater(plr)
     cheaterState.detected[plr.UserId] = os.clock()
 end
 
--- ========== HITBOX BOX (NEW SYSTEM) ==========
+-- ========== HITBOX BOX ==========
 local function createHitboxBox(plr, hrp)
     local part = Instance.new("Part")
     part.Name = "VSuiteHitbox_" .. plr.Name
@@ -245,7 +241,7 @@ local function createHitboxBox(plr, hrp)
     part.CanQuery = false
     part.Material = Enum.Material.Neon
     part.Color = Color3.fromRGB(255, 40, 40)
-    part.Transparency = Config.HitboxBoxVisual and Config.HitboxBoxTransparency or 1
+    part.Transparency = HITBOX_TRANSPARENCY
     part.CastShadow = false
     part.Parent = hitboxFolder
     part.CFrame = CFrame.new(hrp.Position)
@@ -260,13 +256,6 @@ local function destroyHitboxBox(plr)
     hitboxState.boxes[plr] = nil
 end
 
-local function updateHitboxBoxVisual(box)
-    if not box or not box.part then return end
-    box.part.Size = Vector3.new(Config.HitboxBoxSize, Config.HitboxBoxSize, Config.HitboxBoxSize)
-    box.part.Transparency = Config.HitboxBoxVisual and Config.HitboxBoxTransparency or 1
-end
-
--- AABB check : est-ce que le point est dans la box
 local function isPointInBox(point, boxCFrame, boxSize)
     local local_pt = boxCFrame:PointToObjectSpace(point)
     local half = boxSize / 2
@@ -275,102 +264,77 @@ local function isPointInBox(point, boxCFrame, boxSize)
         and math.abs(local_pt.Z) <= half.Z
 end
 
-local function damageTarget(plr, hum, box)
+local function damageTarget(hum, box)
     if not hum or hum.Health <= 0 then return end
     local now = os.clock()
-    if now - box.lastDamage < Config.HitboxBoxInterval then return end
+    if now - box.lastDamage < HITBOX_INTERVAL then return end
     box.lastDamage = now
     pcall(function()
-        hum.Health = hum.Health - Config.HitboxBoxDamage
-        if hum.TakeDamage then hum:TakeDamage(Config.HitboxBoxDamage) end
+        hum.Health = hum.Health - HITBOX_DAMAGE
+        if hum.TakeDamage then hum:TakeDamage(HITBOX_DAMAGE) end
         if hum.Health <= 0 then hum.Health = 0 end
     end)
     hitboxState.damageLog = hitboxState.damageLog + 1
-    hitboxState.hitMarker = now
 end
 
 local function updateHitboxBox()
     if not Config.HitboxBoxEnabled then
-        -- Cleanup si désactivé
-        for plr, _ in pairs(hitboxState.boxes) do
-            destroyHitboxBox(plr)
+        if next(hitboxState.boxes) ~= nil then
+            for plr, _ in pairs(hitboxState.boxes) do destroyHitboxBox(plr) end
         end
         return
     end
 
     local localRoot = getLocalRoot()
     if not localRoot then
-        for plr, _ in pairs(hitboxState.boxes) do
-            destroyHitboxBox(plr)
+        if next(hitboxState.boxes) ~= nil then
+            for plr, _ in pairs(hitboxState.boxes) do destroyHitboxBox(plr) end
         end
         return
     end
     local myPos = localRoot.Position
     local now = os.clock()
     local size = Config.HitboxBoxSize
-    local range = Config.HitboxBoxRange
 
-    -- Cleanup périodique des joueurs déconnectés
     if now - hitboxState.lastCleanup > 2 then
         hitboxState.lastCleanup = now
         for plr, _ in pairs(hitboxState.boxes) do
-            if not plr or not plr.Parent then
-                destroyHitboxBox(plr)
-            end
+            if not plr or not plr.Parent then destroyHitboxBox(plr) end
         end
     end
 
     for _, plr in ipairs(Players:GetPlayers()) do
-        if plr == LocalPlayer then
-            destroyHitboxBox(plr)
-            continue
-        end
-        if Config.HitboxBoxIgnoreWhitelist and isWhitelisted(plr) then
-            destroyHitboxBox(plr)
-            continue
-        end
+        if plr == LocalPlayer then destroyHitboxBox(plr); continue end
+        if HITBOX_IGNORE_WHITELIST and isWhitelisted(plr) then destroyHitboxBox(plr); continue end
 
         local char = plr.Character
-        if not char then
-            destroyHitboxBox(plr)
-            continue
-        end
+        if not char then destroyHitboxBox(plr); continue end
         local hrp = char:FindFirstChild("HumanoidRootPart")
         local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hrp or not hum or hum.Health <= 0 then
-            destroyHitboxBox(plr)
-            continue
-        end
+        if not hrp or not hum or hum.Health <= 0 then destroyHitboxBox(plr); continue end
+        if (hrp.Position - myPos).Magnitude > HITBOX_RANGE then destroyHitboxBox(plr); continue end
 
-        local dist = (hrp.Position - myPos).Magnitude
-        if dist > range then
-            destroyHitboxBox(plr)
-            continue
-        end
-
-        -- Créer ou update la box
         local box = hitboxState.boxes[plr]
         if not box or not box.part or not box.part.Parent then
             local part = createHitboxBox(plr, hrp)
-            box = { part = part, lastDamage = 0, target = plr }
+            box = { part = part, lastDamage = 0 }
             hitboxState.boxes[plr] = box
         else
-            updateHitboxBoxVisual(box)
+            box.part.Size = Vector3.new(size, size, size)
+            box.part.Transparency = HITBOX_TRANSPARENCY
         end
 
-        -- Suivre la cible
-        if Config.HitboxBoxFollowPlayer and box.part then
+        if HITBOX_FOLLOW and box.part then
             box.part.CFrame = CFrame.new(hrp.Position)
         end
 
-        -- Détection : est-ce que le joueur local est dans le carré ?
         local localInBox = false
         if box.part then
             localInBox = isPointInBox(myPos, box.part.CFrame, box.part.Size)
         end
 
-        if not Config.HitboxBoxOnlyInside or localInBox then
-            damageTarget(plr, hum, box)
+        if not HITBOX_ONLY_INSIDE or localInBox then
+            damageTarget(hum, box)
         end
     end
 end
@@ -702,9 +666,7 @@ local function updateOmniMove()
         end
         return
     end
-    if omniState.origAutoRotate == nil then
-        omniState.origAutoRotate = hum.AutoRotate
-    end
+    if omniState.origAutoRotate == nil then omniState.origAutoRotate = hum.AutoRotate end
     hum.AutoRotate = false
     local cam = Workspace.CurrentCamera
     if not cam then return end
@@ -800,9 +762,7 @@ local function updateFreecam(dt)
     if UIS:IsKeyDown(Enum.KeyCode.D) then move += cf.RightVector end
     if UIS:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0,1,0) end
     if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0,1,0) end
-    if move.Magnitude > 0 then
-        cf = cf + move.Unit * Config.FreecamSpeed * dt
-    end
+    if move.Magnitude > 0 then cf = cf + move.Unit * Config.FreecamSpeed * dt end
     freecamState.cf = cf
     cam.CFrame = cf
     cam.Focus = CFrame.new(cf.Position + cf.LookVector * 100)
@@ -1385,7 +1345,7 @@ OptionsLayout.Padding=UDim.new(0,4)
 OptionsLayout.Parent=OptionsScroll
 
 StatusLbl = Instance.new("TextLabel")
-StatusLbl.Text="V-Suite v6.0"
+StatusLbl.Text="V-Suite v6.1"
 StatusLbl.TextColor3=P.text; StatusLbl.TextSize=11; StatusLbl.Font=Enum.Font.Gotham
 StatusLbl.BackgroundColor3=P.bg
 StatusLbl.BorderSizePixel=0
@@ -1667,28 +1627,12 @@ local function buildCombatTab()
     makeToggleRow(OptionsScroll, "Downed Targets", Config.WallbangDowned, function(v) Config.WallbangDowned=v end, "Joueurs à terre.")
     makeToggleRow(OptionsScroll, "Hit Players In Cars", Config.HitPlayersInCars, function(v) Config.HitPlayersInCars=v end, "Joueurs en véhicule.")
 
-    -- ========== HITBOX BOX (NEW) ==========
+    -- ========== HITBOX BOX (SIMPLIFIÉ) ==========
     makeSectionHeader(OptionsScroll, "Hitbox Box", "Carré rouge autour des joueurs. Tant que t'es dedans → dégâts.")
     makeToggleRow(OptionsScroll, "Enable Hitbox Box", Config.HitboxBoxEnabled, function(v) Config.HitboxBoxEnabled=v end,
         "Active le carré rouge de dégâts.")
     makeSlider(OptionsScroll, "Box Size", 5, 30, Config.HitboxBoxSize, 1, function(v) Config.HitboxBoxSize=v end,
         "Taille du carré rouge en studs. Plus grand = plus facile à toucher.", "s")
-    makeSlider(OptionsScroll, "Damage per Tick", 1, 100, Config.HitboxBoxDamage, 1, function(v) Config.HitboxBoxDamage=v end,
-        "Dégâts infligés par tick quand tu es dans le carré.")
-    makeSlider(OptionsScroll, "Damage Interval", 0.05, 0.5, Config.HitboxBoxInterval, 0.05, function(v) Config.HitboxBoxInterval=v end,
-        "Intervalle entre chaque tick de dégâts.", "s")
-    makeSlider(OptionsScroll, "Range", 100, 2000, Config.HitboxBoxRange, 50, function(v) Config.HitboxBoxRange=v end,
-        "Distance max de détection (studs).")
-    makeToggleRow(OptionsScroll, "Show Red Box", Config.HitboxBoxVisual, function(v) Config.HitboxBoxVisual=v end,
-        "Affiche le carré rouge visuellement.")
-    makeSlider(OptionsScroll, "Box Transparency", 0, 1, Config.HitboxBoxTransparency, 0.05, function(v) Config.HitboxBoxTransparency=v end,
-        "Transparence du carré (0 = opaque, 1 = invisible).")
-    makeToggleRow(OptionsScroll, "Only Inside Box", Config.HitboxBoxOnlyInside, function(v) Config.HitboxBoxOnlyInside=v end,
-        "Si ON : dégâts seulement quand tu es dans le carré. Si OFF : dégâts en continu.")
-    makeToggleRow(OptionsScroll, "Follow Player", Config.HitboxBoxFollowPlayer, function(v) Config.HitboxBoxFollowPlayer=v end,
-        "Le carré suit la cible en temps réel.")
-    makeToggleRow(OptionsScroll, "Ignore Whitelist", Config.HitboxBoxIgnoreWhitelist, function(v) Config.HitboxBoxIgnoreWhitelist=v end,
-        "Ignore les joueurs whitelistés.")
 
     makeSectionHeader(OptionsScroll, "Cheater Priority", "Priorise les cheaters.")
     makeToggleRow(OptionsScroll, "Prioritize Cheaters", Config.PrioritizeCheaters, function(v) Config.PrioritizeCheaters=v end, "Cible les cheaters en priorité.")
@@ -2284,7 +2228,7 @@ RunService.Heartbeat:Connect(function(dt)
         end
     end
     runAntiLoop()
-    local s = "V-Suite v6.0"
+    local s = "V-Suite v6.1"
     if Config.AimbotEnabled then s = s.." | AIM" end
     if Config.SilentAim then s = s.." | SILENT" end
     if Config.Ragebot then s = s.." | RAGE" end
@@ -2310,4 +2254,4 @@ task.wait(0.1)
 switchTab("Combat")
 enableHook()
 
-warn("[V-Suite v6.0] Loaded — Hitbox Box (carré rouge redimensionnable + damage) active.")
+warn("[V-Suite v6.1] Loaded — Hitbox Box simplifié (Enable + Size).")
